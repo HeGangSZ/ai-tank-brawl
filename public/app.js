@@ -203,14 +203,13 @@ function updateChips() {
       const el = document.createElement("div");
       el.className = "chip";
       el.style.setProperty("--c", t.color);
-      el.innerHTML = '<span class="dot"></span><span class="name"></span><span class="score"></span>';
+      el.innerHTML = '<span class="dot"></span><span class="name"></span><span class="score"></span><span class="score-unit">分</span>';
       el.querySelector(".name").textContent = t.name;
       el.querySelector(".score").textContent = String(t.score);
       chipsEl.appendChild(el);
       chipMap.set(t.id, el);
     }
   }
-  const info = new Map((state.bots || []).map((b) => [b.id, b]));
   for (const t of state.tanks) {
     const el = chipMap.get(t.id);
     if (!el) continue;
@@ -220,11 +219,9 @@ function updateChips() {
     if (nameEl.textContent !== t.name) nameEl.textContent = t.name;
     const sc = String(t.score);
     if (scoreEl.textContent !== sc) scoreEl.textContent = sc;
-    const b = info.get(t.id);
-    const bad = !!(b && (b.errors > 0 || b.timeouts > 0 || b.dead));
     el.classList.toggle("dead", !t.alive && state.phase !== "idle");
-    el.classList.toggle("err", bad);
-    el.title = bad ? (b.lastError || b.exitInfo || "策略异常") : (b && b.description ? b.description : t.name);
+    el.classList.remove("err");
+    el.title = `${t.name} · 累计得分 ${t.score} 分（命中 +10 / 击毁 +50 / 回合胜 +100）`;
   }
 }
 
@@ -239,21 +236,15 @@ function updateStatus() {
   } else if (!state) {
     text = "● 已连接，等待对局数据…";
   } else {
-    const bad = (state.bots || []).filter((b) => b.errors > 0 || b.timeouts > 0 || b.dead);
-    if (bad.length) {
-      text = "⚠ 策略异常：" + bad.map((b) => `${b.name}${b.lastError ? "（" + b.lastError + "）" : ""}`).join("；");
-      cls = "warn";
-    } else {
-      const s = state.settings || {};
-      const mode = s.auto ? "自动连开" : "手动开始";
-      const mapMode = s.fixedMap ? "固定地图" : "随机地图";
-      if (state.phase === "idle") text = `● 待开始 · ${state.tanks.length} 个策略已就绪 · ${mode} · ${mapMode}`;
-      else if (state.phase === "playing") text = `● 实时对局中 · ROUND #${state.round} · ${mode} · ${mapMode} · 时限 ${state.timeLimit}s`;
-      else if (state.phase === "intermission") text = `● 回合间隔 · 下一回合自动开始 · ${mode} · ${mapMode}`;
-      else if (state.phase === "waiting") text = `● 等待开始下一回合 · ${mode} · ${mapMode}`;
-      else if (state.phase === "finished") text = "■ 比赛结束 · 点击「重新开始」再打一场";
-      else text = "● 对局状态：" + state.phase;
-    }
+    const s = state.settings || {};
+    const mode = s.auto ? "自动连开" : "手动开始";
+    const mapMode = s.fixedMap ? "固定地图" : "随机地图";
+    if (state.phase === "idle") text = `● 待开始 · ${state.tanks.length} 个策略已就绪 · ${mode} · ${mapMode}`;
+    else if (state.phase === "playing") text = `● 实时对局中 · ROUND #${state.round} · ${mode} · ${mapMode} · 时限 ${state.timeLimit}s`;
+    else if (state.phase === "intermission") text = `● 回合间隔 · 下一回合自动开始 · ${mode} · ${mapMode}`;
+    else if (state.phase === "waiting") text = `● 等待开始下一回合 · ${mode} · ${mapMode}`;
+    else if (state.phase === "finished") text = "■ 比赛结束 · 点击「重新开始」再打一场";
+    else text = "● 对局状态：" + state.phase;
   }
   if (text !== lastStatusText) { statusEl.textContent = text; lastStatusText = text; }
   if (cls !== lastStatusClass) { statusEl.className = cls; lastStatusClass = cls; }
@@ -316,7 +307,21 @@ function buildTunables(tuning) {
   if (tuningBuilt || !Array.isArray(tuning)) return;
   tuningBuilt = true;
   tunablesEl.innerHTML = "";
+  let lastGroup = "";
+  const groupOf = (key) => {
+    if (["speed", "turnSpeed", "turretSpeed"].includes(key)) return "机动";
+    if (["fireCooldown", "bulletSpeed", "damage", "maxHp"].includes(key)) return "火力 / 生存";
+    return "子弹 / 回合";
+  };
   for (const meta of tuning) {
+    const group = groupOf(meta.key);
+    if (group !== lastGroup) {
+      const head = document.createElement("div");
+      head.className = "tune-group-title";
+      head.textContent = group;
+      tunablesEl.appendChild(head);
+      lastGroup = group;
+    }
     const row = document.createElement("div");
     row.className = "tune";
     row.dataset.key = meta.key;

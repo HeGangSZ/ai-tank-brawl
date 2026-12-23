@@ -410,3 +410,115 @@ input[type="range"].tune-range {
 .hi-top .hi-badge.live { background: #ecfdf5; color: #047857; }
 .hi-title { font-size: 12px; font-weight: 750; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hi-meta { font-size: 10.5px; color: #9ca3af; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* ---------- 右侧面板分组 / 卡片化（清晰分块） ---------- */
+.panel {
+  flex: 0 0 376px;
+  width: 376px;
+  padding: 14px 14px 20px;
+  gap: 12px;
+  background: #f5f6f8;
+}
+.panel-sec {
+  background: #fff;
+  border: 1px solid #e8ebf0;
+  border-radius: 14px;
+  padding: 13px 13px 14px;
+  gap: 10px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .035);
+}
+.sec-title {
+  font-size: 10.5px;
+  letter-spacing: 1.2px;
+  color: #8b93a3;
+}
+.panel-sec .sec-head { margin-bottom: 1px; }
+.panel-sec .hint { font-size: 11px; line-height: 1.5; color: #8b93a3; }
+.panel-sec .hint strong { color: #b45309; }
+.primary-btn { height: 38px; border-radius: 10px; }
+.secondary-btn { height: 32px; border-radius: 9px; }
+.toggle-row {
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  border: 1px solid #eef0f3;
+  border-radius: 10px;
+  background: #fbfcfd;
+}
+.map-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: #f8f9fb;
+}
+.applyHint, #applyHint { min-height: 16px; }
+.tiny-badge { background: #eef0f3; }
+
+/* 参数分组：两列紧凑网格，避免 11 条滑条一长串堆叠 */
+.tunables {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+.tune { gap: 4px; min-width: 0; }
+.tune-group-title {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+  padding-top: 2px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .9px;
+  color: #9aa3b2;
+}
+.tune-group-title:first-child { margin-top: 0; }
+.tune-group-title::after { content: ""; flex: 1; height: 1px; background: #eef0f3; }
+.tune-top { gap: 4px; }
+.tune-label {
+  font-size: 11.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tune-value { gap: 3px; font-size: 10px; }
+.tune-value input { width: 54px; height: 24px; padding: 0 4px; font-size: 11.5px; border-radius: 6px; }
+.tune-unit { min-width: 0; font-size: 10px; }
+input[type="range"].tune-range { height: 14px; }
+
+/* 计分板与历史列表：更清爽的行块 */
+.scoreboard { gap: 5px; }
+.score-row { padding: 6px 8px; background: #fbfcfd; border-color: #eef0f3; }
+.score-row .sname { font-size: 11.5px; }
+.history-list { max-height: 166px; gap: 5px; padding-right: 3px; }
+.history-item { background: #fbfcfd; border-color: #eef0f3; padding: 7px 9px; }
+.history-item:hover { background: #f5f7fa; }
+.replay-tools .ghost-btn { background: #fbfcfd; }
+.panel-note {
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #a0a8b6;
+  padding: 0 4px;
+}
+
+@media (max-width: 1180px) {
+  .panel { flex-basis: 340px; width: 340px; }
+  .tunables { grid-template-columns: 1fr; gap: 8px; }
+  .tune-value input { width: 62px; }
+  .tune-unit { min-width: 28px; }
+}
+@media (max-width: 1080px) {
+  .panel { flex-basis: 300px; width: 300px; padding: 12px 12px 16px; }
+  .tunables { grid-template-columns: 1fr; }
+}
+@media (max-width: 860px) {
+  .panel { flex: 0 0 auto; width: 100%; padding: 12px; }
+  .tunables { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.chip .score-unit { font-size: 10px; font-weight: 600; color: #9ca3af; margin-left: -1px; }
