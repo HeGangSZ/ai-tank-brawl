@@ -45,6 +45,9 @@ node --test test/*.test.mjs
 # 地图质量统计（生成约束 + 可选对照实战）
 node map-stats.mjs 1000
 node map-stats.mjs 50 --duel
+
+# 自动跑 100 局，保存每局地图/事件/统计并输出 summary（供分析/交给 Codex 优化游戏本身）
+node experiment.mjs --rounds 100 --out data/experiments/run-100-before
 ```
 
 服务默认监听 `0.0.0.0:3000`（同局域网可打开观战）；只允许本机访问用 `node server.mjs --host 127.0.0.1`。
@@ -131,6 +134,19 @@ node bench.mjs --all --suite quick --json          # 给 bots/ 下所有正式�
 
 公共辅助库：`bots/lib/kit.mjs`（角度/距离、胶囊墙视线、射线测距、避墙、打提前量、来袭子弹检测）。
 
+## AI 自迭代策略与联赛（DeepSeek / Codex）
+
+引擎和规则稳定后，让 AI 拿 `docs/BOT_API.md` + `bench.mjs` 自测环境写策略并各自迭代 **≥10 轮**，坦克名使用"模型名 · v迭代版本"：
+
+| 策略文件 | 坦克名 | 迭代轮数 | Quick 首版→终版 | Standard 评分 / 胜-平-负 | 特点 |
+| --- | --- | ---: | --- | --- | --- |
+| `bots/deepseek.mjs` | DeepSeek · v14 | 14 | 51.7 → 65.0（波动大） | **82.8** / 47-0-7（复跑 80.8） | 无差拍炮塔（补偿车体转动+帧内炮塔步进，冷却帧精准开火）、反弹弹道预测多向闪避、规则档自适应交战距离 |
+| `bots/codex.mjs` | Codex · v14 | 14 | 46.6 → **96.7** | **91.9** / 52-0-2 | 0.55s 含反弹敌弹轨迹推演走位、碰墙滑动/炮口偏移预判截击、贴墙脱困、动态交战距离 |
+
+- 正面单挑（4 标准图 × 3 规则档，12 局，双向合计）：**Codex · v14 21 胜 3 负 DeepSeek · v14** → 当前最强坦克为 **Codex · v14**。
+- 逐轮指标与改动：[docs/AI_STRATEGY_ITERATIONS.md](docs/AI_STRATEGY_ITERATIONS.md)、[docs/iterations/deepseek.md](docs/iterations/deepseek.md)、[docs/iterations/codex.md](docs/iterations/codex.md)；原始 JSON 在 `data/iterations/`（本机，gitignore）。
+- 联赛配置：`node server.mjs --match config/ai-league.json`（DeepSeek + Codex + 4 个示例参考，共 6 车混战）。Claude Code CLI 因上游 429 rate limit 未生成策略（见 AI_STRATEGY_ITERATIONS.md 说明）。
+
 ## 规则速查（默认值，可在界面调整；完整表见文档）
 
 | 项目 | 默认值 |
@@ -160,14 +176,21 @@ sdk/run-js-bot.mjs      把 JS 策略模块包成 JSONL 子进程的 runner
 validate.mjs            策略校验器（CLI + 被 server 复用为 HTTP 接口）
 bench.mjs               多地图、多规则、单挑与混战评测（含过程分析/评分/提示）
 map-stats.mjs           地图质量统计与对照实战
+experiment.mjs          自动跑 N 局并落盘每局地图/事件/统计与汇总（100 局数据分析/复跑对比）
 simulate.mjs            无界面对局 / 调试
 server.mjs              观战服务（静态页 + SSE + 控制/设置/校验/评测接口）
 public/                 观战页（index.html / style.css / app.js，Canvas 渲染 + 控制面板）
-bots/                   策略：4 个示例 + 模板 + Python 示例 + lib/kit.mjs
+bots/                   策略：4 个示例 + AI 自迭代 DeepSeek/Codex（v14）+ 模板 + Python 示例 + lib/kit.mjs
 config/default-match.json  默认比赛配置（4 个示例策略）
+config/ai-league.json   联赛配置（DeepSeek · v14 + Codex · v14 + 4 个示例参考，6 车混战）
 data/matches/           每场对局的数据与过程明细（自动生成，git 忽略；README 说明格式）
 data/bench/             评测报告约定存放目录（README 说明用法）
+data/experiments/       100 局实验数据 run-100-before/after 与说明（git 忽略数据本体）
+data/iterations/        DeepSeek/Codex 逐轮评测 JSON（本机保留，git 忽略）
 docs/BOT_API.md         策略接入文档（给其他 AI 看的唯一入口）
+docs/AI_STRATEGY_ITERATIONS.md  AI 策略自迭代汇总与正面单挑结果
+docs/experiments/       100 局实测分析 + 游戏优化（Codex）before/after 记录
+docs/iterations/        两份逐轮 NOTES（deepseek.md / codex.md）
 docs/screenshot.png     观战页截图
 test/                   引擎/地图/校验器/评测/服务测试（node --test）
 ```
@@ -186,5 +209,8 @@ node --test test/*.test.mjs                # 规则冻结/防篡改/冷却/一�
 ## 文档
 
 - 策略接入文档：[docs/BOT_API.md](docs/BOT_API.md)
+- AI 自迭代策略记录：[docs/AI_STRATEGY_ITERATIONS.md](docs/AI_STRATEGY_ITERATIONS.md)
+- 100 局游戏优化记录：[docs/experiments/100-rounds.md](docs/experiments/100-rounds.md) / [原始分析](docs/experiments/run-100-before-analysis.md)
 - 对局数据说明：[data/matches/README.md](data/matches/README.md)
 - 评测报告说明：[data/bench/README.md](data/bench/README.md)
+- 100 局实验数据说明：[data/experiments/README.md](data/experiments/README.md)

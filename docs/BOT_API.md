@@ -354,6 +354,19 @@ curl -s -X POST http://127.0.0.1:3000/api/benchmark \
 
 ---
 
+### 7.4 自动实验（100 局数据分析）
+
+`experiment.mjs` 用当前游戏引擎自动跑 N 局（默认 4 示例机器人、随机地图、默认规则），把每局完整过程数据、地图生成指标和汇总写到 `data/experiments/<实验名>/`：
+
+```bash
+node experiment.mjs --rounds 100 --out data/experiments/run-100-after
+node experiment.mjs --rules '{"timeLimit":90,"intermission":3}' --rounds 100 --out data/experiments/run-100-control
+```
+
+- 每局 `round-XXX.json`：`seed/mapSeed/walls/mapMetrics`（墙数、斜向占比、四象限、出生/中央净空、freeRatio/maxRoute/maxDepth）、`rules`、`events`（含 bulletId/bouncesUsed/rangeEnd）、每车 `roundStats` 与延迟；`summary.json` 汇总回合时长、胜负原因、开火/反弹/命中/撞墙/卡墙、地图指标与异常局（超时/长局/高卡墙/0 命中）。
+- 同 `--rounds` 与 `--seed-base`（默认 20261223）生成相同 seed 序列，便于改完引擎/地图后复跑对比（Before/After 示例见 `docs/experiments/100-rounds.md`）。
+- 数据目录默认不提交 git（见 `.gitignore`），格式详见 `data/experiments/README.md`。
+
 ## 8. 比赛配置、观战页与接口
 
 ### 8.1 比赛配置 `config/xxx.json`

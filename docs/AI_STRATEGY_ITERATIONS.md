@@ -1,0 +1,35 @@
+# AI 自迭代策略记录（DeepSeek / Codex）
+
+在 Codex 完成"游戏本身"优化（地图生成、默认节奏、事件/日志、观战页）之后，分别让 AI 阅读 `docs/BOT_API.md`、`bots/lib/kit.mjs` 与当前规则，自己写策略并用 `validate.mjs + bench.mjs` 做 **≥10 轮自迭代**，坦克名用模型名 + 最终迭代版本命名：
+
+| 模型 | 策略文件 | 坦克名 | 自迭代轮数 | Quick 首版→终版 | Standard 终版评分 | Standard 胜/平/负 | 命中率 | 存活率 |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| DeepSeek | `bots/deepseek.mjs` | DeepSeek v14 | 14 | — | 82.8 | 47/0/7 | 48.2% | 87.0% |
+| Codex | `bots/codex.mjs` | Codex v14 | 14 | — | 91.9 | 52/0/2 | 34.7% | 96.3% |
+
+- **Codex · v14**：strongest。Quick 9/9、Standard 52/54（default 18/18、fast 16/18、heavy 18/18、混战 5/6），综合评分 **91.9**；所有协议 0 超时/0 报错。核心：0.55s 反弹弹道推演走位、碰墙滑动与炮口偏移的预判截击、贴墙脱困、动态交战距离。14 轮报告在 `data/iterations/codex/`（`iter-01..14.json`、`final-standard.json`、`validate.json`）。
+- **DeepSeek · v14**：Standard 47/54，综合评分 **82.8**（复跑 80.8；default 88.9%、fast 77.8%、heavy 94.4%、对游走 83.3%、对狙击 100%），命中率 48.3%。核心：无差拍炮塔（补偿帧内车体转动+炮塔步进角度，冷却帧精准开火）、含反弹/边界/射程的 0.95s 弹道预测多方向闪避、慢弹规则近身限制远射、多血规则优先残血集火。14 轮报告在 `data/iterations/deepseek/`（`iter-01..14.json`、`standard-v14.json`、`validate.json`）。
+
+## 正面单挑（同 4 张标准图 × 3 规则档，12 局/次）
+
+| 候选 | 对手 | 胜 | 负 | 评分 | 说明 |
+|---|---|---:|---:|---:|---|
+| Codex · v14 | DeepSeek · v14 | 10 | 2 | 81.8 | Codex 侧报告；default 3-1、fast 4-0、heavy 3-1 |
+| DeepSeek · v14 | Codex · v14 | 1 | 11 | 10.7 | 反向视角同批对局（开局/出生位不同，按双方合计 Codex 21 胜、DeepSeek 3 胜） |
+
+结论：**Codex · v14 是当前最强坦克**；DeepSeek · v14 明显优于 4 个示例参考策略，但正面对 Codex 胜率 ~12%。两个策略核心差异：Codex 把更多预算放在推演敌弹（含反弹）与碰墙滑动走位/短弧预判；DeepSeek 强在直射命中率（48% vs Codex 35%）和规则档自适应，但对高度机动的 Codex 难以命中。
+
+## 关于 Claude
+
+本机 `~/.local/bin/claude`（Claude Code 2.1.119）多次尝试 headless 调用均因上游 `429 rate_limit_error` 失败（日志在 `/tmp/claude-debug*.log`），未生成 Claude 坦克。可稍后重试让 Claude 也写一版，届时在 `bots/claude.mjs` 以 `Claude · vN` 加入 `config/ai-league.json`。
+
+## 复现与对战
+
+```bash
+node validate.mjs bots/deepseek.mjs
+node validate.mjs bots/codex.mjs
+node bench.mjs bots/codex.mjs --suite standard --out report.json
+node server.mjs --match config/ai-league.json --port 3000   # 6 车混战：DeepSeek/Codex + 4 个示例
+```
+
+逐轮完整报告保留在本机 `data/iterations/`（已 gitignore）；本目录 `docs/iterations/` 保存两份 NOTES（逐轮指标与改动说明），`data/experiments/README.md` 与 `docs/experiments/100-rounds.md` 保存游戏优化的 100 局对照。
