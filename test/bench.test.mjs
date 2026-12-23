@@ -84,6 +84,9 @@ test("评测逐回合核账，伤害、击杀与事件相符，分组可复算",
   for (const {candidate:c,analysis:a,tanks,totalDamage,ticks,win} of report.rounds) {
     assert.equal(a.shotsFired,a.shotsHit+a.shotsWall+a.shotsUnresolved);
     assert.equal(a.shotsHit,a.hitsLanded.length);
+    assert.equal(a.shotsUnresolved,a.rangeEnds+a.inFlightAtEnd);
+    assert.ok(a.inFlightAtEnd >= 0 && a.bouncedShots <= a.shotsFired && a.bouncedShots <= a.shotsBounced);
+    assert.equal(a.hitsAfterBounce,a.hitsLanded.filter(h=>h.bouncesUsed>0).length);
     assert.equal(c.damage,a.hitsLanded.reduce((sum,h)=>sum+h.damage,0));
     assert.equal(a.damageTaken,100-c.hp);
     assert.equal(totalDamage,tanks.reduce((sum,t)=>sum+100-t.hp,0));

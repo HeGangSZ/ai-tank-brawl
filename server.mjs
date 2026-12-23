@@ -111,12 +111,14 @@ const engine = new GameEngine({
 });
 
 // 每场对局自动落盘到固定目录 data/matches/<matchId>/（meta.json / round-*.json / summary.json）
-const matchLogger = new MatchLogger({
+const createLogger = (previousWrites) => new MatchLogger({
   bots: runtimes.map((rt) => rt.info()),
   matchPath: args.match,
   roundLimit: args.rounds,
   timeoutMs: args.timeoutMs,
-});
+}, previousWrites);
+
+let matchLogger = createLogger();
 
 function makeSnapshot() {
   const snap = engine.snapshot();
@@ -174,8 +176,10 @@ function startNextRound() {
   const map = nextMapForRound();
   engine.configure({ rules: makeRules(pendingRules), walls: map.walls, mapSeed: map.seed });
   currentSeed = map.seed;
-  if (wasFinished) engine.restartMatch();
-  else engine.startRound();
+  if (wasFinished) {
+    matchLogger = createLogger(matchLogger.chain);
+    engine.restartMatch();
+  } else engine.startRound();
   matchLogger.beginRound(engine);
   broadcast();
   return true;
@@ -183,11 +187,15 @@ function startNextRound() {
 
 async function tickOnce() {
   if (engine.phase === "playing") {
+    const activeLogger = matchLogger;
+    const activeRound = engine.round;
     const results = await Promise.all(runtimes.map((rt, i) => rt.think(engine.observationFor(i))));
+    // 等待策略期间可能收到手动结束和重开，旧指令不能进入新回合。
+    if (engine.phase !== "playing" || engine.round !== activeRound || matchLogger !== activeLogger) return false;
     engine.step(dt, results.map((r) => r.cmd));
     matchLogger.ingest(engine);
     if (engine.phase === "intermission" && !autoMode) {
-      // 手动模式：不等待 3 秒倒计时，直接进入“等待开始下一回合”
+      // 手动模式：不等待连开倒计时，直接进入“等待开始下一回合”
       engine.phase = "waiting";
       engine.phaseTime = 0;
     }

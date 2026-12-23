@@ -147,9 +147,17 @@ function updateOverlay() {
     const sorted = [...state.tanks].sort((a, b) => b.score - a.score);
     const top = sorted[0];
     if (!top) { setCard(`<div class="ov-title">比赛结束</div>`, true); return; }
+    const leaders = sorted.filter(t => t.score === top.score);
+    const lastDraw = state.lastRoundEnd?.reason === "draw" ? " · 末回合平局" : "";
+    if (leaders.length > 1) {
+      setCard(`<div class="ov-kicker">比赛结束 · 共 ${state.round} 回合${lastDraw}</div>
+        <div class="ov-title">并列第一 · ${top.score} 分</div>
+        <div class="ov-sub">${leaders.map(t => esc(t.name)).join(" · ")}<br>点击「重新开始」再打一场</div>`, true);
+      return;
+    }
     const rounds = lastMatchEnd ? lastMatchEnd.round : state.round;
     setCard(
-      `<div class="ov-kicker">比赛结束 · 共 ${rounds} 回合</div><div class="ov-title" style="color:${readable(top.color)}">${esc(top.name)} <span>夺冠</span></div><div class="ov-sub">${top.score} 分 · 击杀 ${top.kills} · 回合胜 ${top.roundWins} · 点击「重新开始」再打一场</div>`,
+      `<div class="ov-kicker">比赛结束 · 共 ${rounds} 回合${lastDraw}</div><div class="ov-title" style="color:${readable(top.color)}">${esc(top.name)} <span>夺冠</span></div><div class="ov-sub">${top.score} 分 · 击杀 ${top.kills} · 回合胜 ${top.roundWins} · 点击「重新开始」再打一场</div>`,
       true
     );
   } else {
@@ -211,7 +219,7 @@ function updateStatus() {
       const mode = s.auto ? "自动连开" : "手动开始";
       const mapMode = s.fixedMap ? "固定地图" : "随机地图";
       if (state.phase === "idle") text = `● 待开始 · ${state.tanks.length} 个策略已就绪 · ${mode} · ${mapMode}`;
-      else if (state.phase === "playing") text = `● 实时对局中 · ROUND #${state.round} · ${mode} · ${mapMode} · 规则由宿主统一执行`;
+      else if (state.phase === "playing") text = `● 实时对局中 · ROUND #${state.round} · ${mode} · ${mapMode} · 时限 ${state.timeLimit}s`;
       else if (state.phase === "intermission") text = `● 回合间隔 · 下一回合自动开始 · ${mode} · ${mapMode}`;
       else if (state.phase === "waiting") text = `● 等待开始下一回合 · ${mode} · ${mapMode}`;
       else if (state.phase === "finished") text = "■ 比赛结束 · 点击「重新开始」再打一场";
@@ -444,22 +452,23 @@ function ingest(s) {
   }
   for (const id of [...tankVis.keys()]) if (!s.tanks.some((t) => t.id === id)) tankVis.delete(id);
 
-  for (const b of s.bullets) {
-    let v = bulletVis.get(b.id);
-    if (!v) {
-      bulletVis.set(b.id, { x: b.x, y: b.y, tx: b.x, ty: b.y, vx: b.vx, vy: b.vy });
-    } else {
-      if (Math.hypot(b.x - v.tx, b.y - v.ty) > 90) { v.x = b.x; v.y = b.y; }
-      v.tx = b.x; v.ty = b.y; v.vx = b.vx; v.vy = b.vy;
-    }
-  }
-  for (const id of [...bulletVis.keys()]) if (!s.bullets.some((b) => b.id === id)) bulletVis.delete(id);
-
   if (roundJustStarted) {
     fx.length = 0;
     bulletVis.clear();
     lastRoundEnd = null;
   }
+  for (const b of s.bullets) {
+    const bounced = b.bouncesLeft < s.rules.bullet.bounces;
+    let v = bulletVis.get(b.id);
+    if (!v) {
+      bulletVis.set(b.id, { bounced, x: b.x, y: b.y, tx: b.x, ty: b.y, vx: b.vx, vy: b.vy });
+    } else {
+      if (Math.hypot(b.x - v.tx, b.y - v.ty) > 90) { v.x = b.x; v.y = b.y; }
+      v.bounced = bounced;
+      v.tx = b.x; v.ty = b.y; v.vx = b.vx; v.vy = b.vy;
+    }
+  }
+  for (const id of [...bulletVis.keys()]) if (!s.bullets.some((b) => b.id === id)) bulletVis.delete(id);
 
   const colorOf = (id) => (s.tanks.find((t) => t.id === id) || {}).color || "#f59e0b";
   for (const ev of events) {
@@ -505,7 +514,7 @@ function drawBullet(v) {
   const tail = 24;
   const grad = ctx.createLinearGradient(v.x - ux * tail, v.y - uy * tail, v.x, v.y);
   grad.addColorStop(0, "rgba(20,24,32,0)");
-  grad.addColorStop(1, "rgba(20,24,32,.42)");
+  grad.addColorStop(1, v.bounced ? "rgba(220,90,8,.85)" : "rgba(20,24,32,.42)");
   ctx.strokeStyle = grad;
   ctx.lineWidth = 2.6;
   ctx.lineCap = "round";
@@ -513,7 +522,7 @@ function drawBullet(v) {
   ctx.moveTo(v.x - ux * tail, v.y - uy * tail);
   ctx.lineTo(v.x, v.y);
   ctx.stroke();
-  ctx.fillStyle = "#15171c";
+  ctx.fillStyle = v.bounced ? "#c14c00" : "#15171c";
   ctx.beginPath();
   ctx.arc(v.x, v.y, 4.4, 0, TAU);
   ctx.fill();

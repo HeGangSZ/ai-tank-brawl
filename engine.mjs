@@ -28,8 +28,8 @@ export const RULES = Object.freeze({
     range: 1200,         // 子弹总飞行距离上限（px），超出即消失
   }),
   round: Object.freeze({
-    timeLimit: 90,       // s，超时按剩余血量判胜
-    intermission: 3,     // s，回合间隔（自动连开倒计时）
+    timeLimit: 45,       // s，超时按剩余血量判胜
+    intermission: 1.5,     // s，回合间隔（自动连开倒计时）
   }),
   score: Object.freeze({
     hit: 10,             // 命中一次
@@ -49,7 +49,8 @@ const TUNABLES = {
   maxHp:        { label: "坦克血量", unit: "",      min: 40,   max: 400, step: 10,   default: 100, target: "tank",   prop: "maxHp" },
   bounces:      { label: "反弹次数", unit: "次",    min: 0,    max: 6,   step: 1,    default: 2,   target: "bullet", prop: "bounces" },
   range:        { label: "子弹射程", unit: "px",    min: 200,  max: 2400, step: 50,  default: 1200, target: "bullet", prop: "range" },
-  timeLimit:    { label: "回合时限", unit: "秒",    min: 10,   max: 300, step: 5,    default: 90,  target: "round",  prop: "timeLimit" },
+  timeLimit:    { label: "回合时限", unit: "秒",    min: 10,   max: 300, step: 5,    default: 45,  target: "round",  prop: "timeLimit" },
+  intermission: { label: "连开间隔", unit: "秒",    min: 0.5,  max: 10,  step: 0.5,  default: 1.5, target: "round",  prop: "intermission" },
 };
 
 export const TUNING = Object.freeze(
@@ -396,8 +397,9 @@ export class GameEngine {
       const tw = normAngle(t.angle + t.turretAngle);
       const bx = t.x + Math.cos(tw) * (R.tank.radius + 6);
       const by = t.y + Math.sin(tw) * (R.tank.radius + 6);
+      const bulletId = this.nextBulletId++;
       this.bullets.push({
-        id: this.nextBulletId++,
+        id: bulletId,
         x: bx, y: by,
         vx: Math.cos(tw) * R.bullet.speed,
         vy: Math.sin(tw) * R.bullet.speed,
@@ -406,7 +408,7 @@ export class GameEngine {
         traveled: 0,
         range: R.bullet.range,
       });
-      this.events.push({ type: "shot", x: bx, y: by, angle: tw, color: t.color, ownerId: t.id });
+      this.events.push({ type: "shot", bulletId, bouncesUsed: 0, x: bx, y: by, angle: tw, color: t.color, ownerId: t.id });
     }
 
     // 5) 子弹推进、反弹与碰撞（按 3px 细分步长避免穿透；撞墙/边界反弹，次数或射程用完消失）
@@ -421,10 +423,16 @@ export class GameEngine {
       const stepLen = total / steps;
       for (let s = 0; s < steps && !dead; s++) {
         const curSpeed = Math.hypot(b.vx, b.vy) || 1e-9;
-        b.x += (b.vx / curSpeed) * stepLen;
-        b.y += (b.vy / curSpeed) * stepLen;
-        b.traveled += stepLen;
-        if (b.traveled >= b.range - 1e-9) { dead = true; break; }
+        const advance = Math.min(stepLen, b.range - b.traveled);
+        b.x += (b.vx / curSpeed) * advance;
+        b.y += (b.vy / curSpeed) * advance;
+        b.traveled += advance;
+        if (b.traveled >= b.range - 1e-9) {
+          this.events.push({ type: "rangeEnd", x: b.x, y: b.y, ownerId: b.owner,
+            bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft });
+          dead = true;
+          break;
+        }
 
         // 场地边界反弹
         let hitEdge = false;
@@ -435,7 +443,7 @@ export class GameEngine {
         if (hitEdge) {
           if (b.bouncesLeft > 0) {
             b.bouncesLeft -= 1;
-            this.events.push({ type: "bounce", x: b.x, y: b.y, ownerId: b.owner, bulletId: b.id, angle: Math.atan2(b.vy, b.vx) });
+            this.events.push({ type: "bounce", x: b.x, y: b.y, ownerId: b.owner, bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft, angle: Math.atan2(b.vy, b.vx) });
             continue;
           }
           this.events.push({ type: "wallHit", x: b.x, y: b.y, ownerId: b.owner, bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft });
@@ -470,7 +478,7 @@ export class GameEngine {
             b.vx -= 2 * dot * hitWall.nx;
             b.vy -= 2 * dot * hitWall.ny;
             b.bouncesLeft -= 1;
-            this.events.push({ type: "bounce", x: b.x, y: b.y, ownerId: b.owner, bulletId: b.id, angle: Math.atan2(b.vy, b.vx) });
+            this.events.push({ type: "bounce", x: b.x, y: b.y, ownerId: b.owner, bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft, angle: Math.atan2(b.vy, b.vx) });
             continue;
           }
           this.events.push({ type: "wallHit", x: b.x, y: b.y, ownerId: b.owner, bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft });

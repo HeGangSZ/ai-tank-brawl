@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ARENA, DEFAULT_WALLS, SPAWN_SLOTS, generateMap, validateMap, rotatePoint } from "../maps.mjs";
+import { distPointSegment, ARENA, DEFAULT_WALLS, SPAWN_SLOTS, generateMap, validateMap, rotatePoint } from "../maps.mjs";
 
 function rotateWall(w) {
   const a = rotatePoint(w.x1, w.y1);
@@ -119,6 +119,7 @@ test("1000 个 seed 都通过加强校验，无回退，出生区及中心可起
     const v = validateMap(m.walls, { generated: seed !== 0 });
     assert.ok(v.ok, `seed ${seed}: ${v.reason}`);
     assert.ok(v.freeRatio >= 0.76 && v.freeRatio <= 0.93);
+    if (seed) assert.ok(v.freeRatio <= 0.90, `seed ${seed} 过空`);
     assert.ok(v.maxDepth <= 40 && v.maxRoute <= 860);
     for (const w of m.walls) {
       assert.ok(distPointSegment(CX, CY, w) >= 70 + w.t/2);
@@ -190,4 +191,17 @@ test("随机地图校验：无斜向反弹面、墙体分布不均会被拒绝",
     }
   }
   assert.match(validateMap(uneven, { generated: true }).reason, /分布不均/);
+});
+
+test("接头处取最严格净空，倒序排列不改变导航网格", () => {
+  const walls = generateMap(42).walls;
+  const result = validateMap(walls);
+  assert.deepEqual(validateMap([...walls].reverse()), result);
+  let free = 0;
+  for (let x = 20; x <= 1080; x += 10) {
+    for (let y = 20; y <= 680; y += 10) {
+      if (walls.every(w => distPointSegment(x,y,w) >= 18 + w.t/2)) free++;
+    }
+  }
+  assert.equal(result.freeRatio, free / (107 * 67));
 });

@@ -65,9 +65,17 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   assert.equal((await settings({auto:true})).body.current.phase,"playing");
   assert.match(stream.res.data,/"roundStart"/);
   assert.equal((await send("/api/control",{action:"start"})).body.started,false);
-  const changed = (await settings({rules:{speed:230}})).body;
+  const changed = (await settings({rules:{speed:230,intermission:2.5}})).body;
   assert.equal(changed.current.mapSeed,0);
   assert.equal(changed.current.rules.speed,175);
   assert.equal(changed.settings.pendingRules.speed,230);
+  assert.equal(changed.current.rules.intermission,1.5);
+  assert.equal(changed.settings.pendingRules.intermission,2.5);
+  await settings({auto:false});
+  assert.equal((await send("/api/control",{action:"end"})).body.ended,true);
+  assert.equal((await state()).phase,"waiting");
+  assert.equal((await send("/api/control",{action:"start"})).body.started,true);
+  assert.equal((await state()).rules.round.intermission,2.5);
+  assert.equal((await state()).mapSeed,0);
 
 });

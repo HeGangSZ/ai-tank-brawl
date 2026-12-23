@@ -296,7 +296,7 @@ test("配置原子生效，结束后重开清分，非法时间不污染帧", ()
   assert.equal(e.rules.tank.maxHp, 100);
   for (const dt of [0,NaN,Infinity,-1]) assert.throws(() => e.step(dt));
   assert.equal(e.tick, 0);
-  e.roundTime = 90-DT;
+  e.roundTime = RULES.round.timeLimit-DT;
   e.step(DT);
   assert.equal(e.startRound(), false);
   e.restartMatch();
@@ -324,17 +324,17 @@ test("同帧互杀为平局，伤害只计实际扣血，每个事件只结算�
   assert.equal(e.stats.b1.score, 60);
 });
 
-test("超时只比较本回合命中，90 秒及 3 秒间隔精确到帧", () => {
+test("超时只比较本回合命中，45 秒及 1.5 秒间隔精确到帧", () => {
   const e = new GameEngine({bots:makeBots(2)});
   e.stats.b1.hits = 99;
-  for (let i=0;i<5400;i++) e.step(DT);
+  for (let i=0;i<2700;i++) e.step(DT);
   assert.equal(e.lastRoundEnd.winnerId, "b0");
-  for (let i=0;i<180;i++) e.step(DT);
+  for (let i=0;i<90;i++) e.step(DT);
   assert.equal(e.phase,"waiting");
-  assert.equal(e.tick,5580);
+  assert.equal(e.tick,2790);
   e.startRound();
   e.tanks[1].roundHits = 1;
-  e.roundTime = 90-DT;
+  e.roundTime = RULES.round.timeLimit-DT;
   e.step(DT);
   assert.equal(e.lastRoundEnd.winnerId,"b1");
 });
@@ -375,13 +375,17 @@ test("子弹反弹：撞墙反射、反弹次数用尽/射程耗尽后消失", (
   Object.assign(e2.tanks[0], { x: 400, y: 350, angle: Math.PI, turretAngle: 0 });
   Object.assign(e2.tanks[1], { x: 520, y: 350, angle: Math.PI, turretAngle: 0 });
   let bounce2 = 0;
+  const trajectory = [];
   for (let i = 0; i < 180 && e2.phase === "playing"; i++) {
     e2.step(DT, [{ fire: i === 0 }, idle]);
+    trajectory.push(...e2.events);
     bounce2 += e2.events.filter((ev) => ev.type === "bounce" && ev.ownerId === "b0").length;
   }
   assert.equal(e2.tanks[1].alive, true);
   assert.equal(e2.stats.b0.hits, 0);
   assert.equal(bounce2, 1);
+  assert.deepEqual(trajectory.map(e => [e.type,e.bulletId,e.bouncesUsed]),
+    [["shot",1,0],["bounce",1,1],["rangeEnd",1,1]]);
   assert.equal(e2.bullets.length, 0);
 
   // 3) 0 次反弹：撞墙直接消失
@@ -427,7 +431,7 @@ test("手动结束回合与可调回合时限", () => {
 test("参数表包含反弹次数、子弹射程与回合时限", () => {
   assert.equal(TUNING.bounces.default, 2);
   assert.equal(TUNING.range.default, 1200);
-  assert.equal(TUNING.timeLimit.default, 90);
+  assert.equal(TUNING.timeLimit.default, 45);
   const r = makeRules({ bounces: 99, range: 50, timeLimit: 1000 });
   assert.equal(r.bullet.bounces, 6);
   assert.equal(r.bullet.range, 200);
@@ -435,6 +439,22 @@ test("参数表包含反弹次数、子弹射程与回合时限", () => {
   const d = makeRules();
   assert.equal(d.bullet.bounces, 2);
   assert.equal(d.bullet.range, 1200);
-  assert.equal(d.round.timeLimit, 90);
+  assert.equal(d.round.timeLimit, 45);
   assert.equal("life" in d.bullet, false);
+});
+
+test("连开间隔由宿主设置，正在进行的回合和倒计时不受影响", () => {
+  const game = new GameEngine({ bots: makeBots(2) });
+  game.configure({rules:{intermission: 0.65, timeLimit: 90}});
+  game.endRound();
+  assert.equal(game.phaseTime, 1.5);
+  for (let i=0; i<90; i++) game.step(DT);
+  assert.ok(game.startRound());
+  assert.equal(game.rules.round.timeLimit, 90);
+  game.endRound();
+  assert.equal(game.phaseTime, 0.5);
+  for (let i=0; i<29; i++) game.step(DT);
+  assert.equal(game.phase, "intermission");
+  game.step(DT);
+  assert.equal(game.phase, "waiting");
 });

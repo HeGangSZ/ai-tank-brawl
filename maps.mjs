@@ -164,7 +164,9 @@ function navigation(walls) {
     for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
       const q = nearestOnSegment(x * STEP, y * STEP, w.x1, w.y1, w.x2, w.y2);
       const d2 = (q.x - x * STEP) ** 2 + (q.y - y * STEP) ** 2;
-      if (d2 < wide * wide) grid[y * W + x] = d2 < narrow * narrow ? 0 : 1;
+      // 接头处多个胶囊重叠，后一道墙的缓冲区不能重新开放已封闭格。
+      const index = y * W + x;
+      if (d2 < wide * wide) grid[index] = Math.min(grid[index], d2 < narrow * narrow ? 0 : 1);
     }
   }
   const queue = new Uint16Array(grid.length);
@@ -205,6 +207,20 @@ function navigation(walls) {
   return { ok: true, freeRatio: free / ((W - 4) * (H - 4)), maxRoute, maxDepth };
 }
 
+export function wallCoverage(walls) {
+  const quadrants = [0, 0, 0, 0];
+  let total = 0, slanted = 0;
+  for (const w of walls) {
+    const dx = w.x2 - w.x1, dy = w.y2 - w.y1;
+    const len = Math.hypot(dx, dy);
+    total += len;
+    quadrants[(w.x1 + w.x2 >= 2 * CX ? 1 : 0) + (w.y1 + w.y2 >= 2 * CY ? 2 : 0)] += len;
+    const angle = Math.atan2(Math.abs(dy), Math.abs(dx));
+    if (angle > Math.PI / 12 && angle < 5 * Math.PI / 12) slanted += len;
+  }
+  return { total, quadrants, slantRatio: total ? slanted / total : 0 };
+}
+
 export function validateMap(walls, { generated = false } = {}) {
   if (!Array.isArray(walls) || walls.length < (generated ? 8 : 4)) return { ok: false, reason: "墙体太少" };
   const reason = geometryError(walls, generated ? 80 : 44);
@@ -212,21 +228,9 @@ export function validateMap(walls, { generated = false } = {}) {
   if (generated) {
     if (walls.length > 44) return { ok: false, reason: "墙体数量异常" };
     // 墙体要分布到四个象限（不能都聚在中间/一侧），并保留足够多的斜向面给子弹反弹
-    const quad = [0, 0, 0, 0];
-    let total = 0;
-    let slanted = 0;
-    for (const w of walls) {
-      const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
-      total += len;
-      const mx = (w.x1 + w.x2) / 2;
-      const my = (w.y1 + w.y2) / 2;
-      quad[(mx >= CX ? 1 : 0) + (my >= CY ? 2 : 0)] += len;
-      const a = Math.abs(Math.atan2(w.y2 - w.y1, w.x2 - w.x1)) % Math.PI;
-      const rel = Math.min(a, Math.PI - a);
-      if (rel > 15 * Math.PI / 180 && rel < 75 * Math.PI / 180) slanted += len;
-    }
+    const { quadrants: quad, slantRatio } = wallCoverage(walls);
     if (Math.min(...quad) < 90) return { ok: false, reason: "墙体分布不均（有象限过空）" };
-    if (total > 0 && slanted / total < 0.35) return { ok: false, reason: "斜向反弹面不足" };
+    if (slantRatio < 0.35) return { ok: false, reason: "斜向反弹面不足" };
   }
   // 由共享端点标识独立掩体。通向中心的直线上允许有遮挡，但避免多层连续拦截。
   const groups = walls.map((_, i) => i);
@@ -287,7 +291,7 @@ function pickThickness(rng) {
   return [14, 16, 18, 22][Math.floor(rng() * 4)];
 }
 
-// 生成一个局部结构（返回 [{x1,y1,x2,y2}]，以包围盒中心为原点），再整体旋转/平移/绕场旋转 4 次
+// 生成一个局部结构（返回 [{x1,y1,x2,y2}]，以包围盒中心为原点），再整体旋转和平移
 function randomStructure(rng) {
   const kind = Math.floor(rng() * 6);
   const segs = [];
@@ -367,7 +371,7 @@ function randomStructure(rng) {
 }
 
 // 不对称随机图：每次尝试把一个结构放到随机位置（不复制旋转副本），冲突就重抽这个结构。
-function placeGroup(walls, rng) {
+function placeGroup(walls, rng, blocked) {
   const start = walls.length;
   const t = pickThickness(rng);
   const scale = rand(rng, 0.68, 1);
@@ -392,8 +396,24 @@ function placeGroup(walls, rng) {
     walls.length = start;
     return false;
   }
+  // 同一结构可由多段组成，但不能重复遮挡已被其他结构截断的出生射线。
+  let mask = 0;
+  for (const [i, line] of spawnLines.entries()) {
+    for (let j = start; j < walls.length; j++) {
+      if (segmentDistance(line, walls[j]) <= t / 2) mask |= 1 << i;
+    }
+  }
+  if (mask & blocked.mask) {
+    walls.length = start;
+    return false;
+  }
+  blocked.mask |= mask;
   return true;
 }
+
+const spawnLines = SPAWN_SLOTS.map(s => ({ x1:s.x, y1:s.y, x2:CX, y2:CY }));
+
+export const MAX_GENERATED_FREE = 0.90;
 
 export function generateMap(seed) {
   const s = Number(seed) >>> 0;
@@ -401,12 +421,15 @@ export function generateMap(seed) {
   const rng = mulberry32(s);
   for (let attempt = 0; attempt < 80; attempt++) {
     const walls = [];
-    const targetGroups = 4 + Math.floor(rng() * 3); // 4~6 个独立结构，不对称地散布全场
+    const targetGroups = 7 + Math.floor(rng() * 3);
+    const blocked = { mask: 0 };
     let groups = 0;
-    for (let i = 0; i < 90 && groups < targetGroups; i++) {
-      if (placeGroup(walls, rng)) groups++;
+    for (let i = 0; i < 120 && groups < targetGroups; i++) {
+      if (placeGroup(walls, rng, blocked)) groups++;
     }
-    if (groups >= 4 && walls.length >= 8 && validateMap(walls, { generated: true }).ok) {
+    if (groups < 7) continue;
+    const quality = validateMap(walls, { generated: true });
+    if (quality.ok && quality.freeRatio <= MAX_GENERATED_FREE) {
       return { seed: s, walls: Object.freeze(walls.map(Object.freeze)) };
     }
   }

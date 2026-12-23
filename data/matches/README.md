@@ -18,14 +18,14 @@ data/matches/
 | --- | --- |
 | `round` / `mapSeed` / `walls` / `rules` | 回合号、地图种子、墙体（胶囊线段 `{x1,y1,x2,y2,t}`）、当回合生效的完整规则（含可调参数如反弹次数/射程/时限） |
 | `roundTime` / `roundEnd` | 回合实际时长与结算：`reason`（elimination / timeout / manual / draw）、胜者、累计得分 |
-| `events[]` | 按时间顺序的完整过程事件：`{tick,time,type,x,y,...}`。`type` 包括 `shot`（开火）、`bounce`（子弹撞墙/边界反弹）、`wallHit`（反弹次数用完或撞墙消失）、`hit`（命中：shooterId/targetId/damage/hp）、`kill`（击毁）、`roundStart`、`roundEnd` |
-| `tanks[].roundStats` | 每辆坦克本回合统计：`shots` 开火数、`bounces` 反弹次数、`wallHits` 最终撞墙数、`hits` 命中数、`damageDealt` / `damageTaken`、`kills` / `deaths`、`killList` / `hitList` / `hitTakenList` 明细（含 tick/时间/坐标）、`distance` 行驶距离、`stillSeconds` 静止/被卡时长、`aliveSeconds`、`deathTime` |
+| `events[]` | 按时间顺序的完整过程事件：`{tick,time,type,x,y,...}`。`type` 包括 `shot`（开火）、`bounce`（子弹撞墙/边界反弹）、`wallHit`（反弹次数用完后再次撞墙）、`rangeEnd`（射程耗尽）、`hit`（命中：shooterId/targetId/damage/hp）、`kill`（击毁）、`roundStart`、`roundEnd` |
+| `tanks[].roundStats` | 每辆坦克本回合统计：`shots` 开火数、`bounces` 反弹次数、`wallHits` 最终撞墙数、`hits` 命中数、`damageDealt` / `damageTaken`、`kills` / `deaths`、`killList` / `hitList` / `hitTakenList` 明细（含 tick/时间/坐标）、`distance` 行驶距离、`stillSeconds` 静止时长、`stuckSeconds` 疑似卡墙时长（绝对油门 >0.3 且单帧位移 <0.05px）、`rangeEnds` 射程耗尽数、`hitsAfterBounce` 反弹后命中数、`aliveSeconds`、`deathTime` |
 | `tanks[].totalStats` | 截至本回合结束的累计得分/击杀/阵亡/伤害/命中 |
 | `incomplete` | 若服务在回合中途关闭，会写 `round-XXXX-incomplete.json` 并标记 `true` |
 
 ## 怎么用
 
-- 调引擎 / 看地图是否影响对战：用 `round-*.json` 里的 `walls` + `events` + `roundStats` 分析卡墙（`stillSeconds`）、空枪（`shots - hits - wallHits`）、超时（`roundEnd.reason === "timeout"`）等。
+- 调引擎 / 看地图是否影响对战：用 `round-*.json` 里的 `walls` + `events` + `roundStats` 分析卡墙（`stuckSeconds`）、空枪（`shots - hits - wallHits`）、超时（`roundEnd.reason === "timeout"`）等。
 - 快速看某回合谁赢、为什么：
 
 ```bash

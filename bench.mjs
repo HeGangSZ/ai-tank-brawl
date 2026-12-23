@@ -288,7 +288,7 @@ export async function runBenchmark(rawSpec, options = {}) {
       let shotsFired = 0;
       let shotsHit = 0;
       let shotsWall = 0;
-      let shotsBounced = 0;
+      let shotsBounced = 0, bouncedShots = 0, rangeEnds = 0;
       let damageTaken = 0;
       let distance = 0;
       let aliveTicks = 0;
@@ -345,27 +345,30 @@ export async function runBenchmark(rawSpec, options = {}) {
             shotsWall += 1;
           } else if (ev.type === "bounce" && ev.ownerId === "cand") {
             shotsBounced += 1;
+            if (ev.bouncesUsed === 1) bouncedShots++;
+          } else if (ev.type === "rangeEnd" && ev.ownerId === "cand") {
+            rangeEnds++;
           } else if (ev.type === "hit") {
             if (ev.shooterId === "cand") {
               shotsHit += 1;
               const target = engine.tanks.find((t) => t.id === ev.targetId);
-              hitsLanded.push({ tick: engine.tick, time: r2(engine.roundTime, 2), x: r2(ev.x, 1), y: r2(ev.y, 1), damage: ev.damage, targetId: ev.targetId, targetName: target ? target.name : ev.targetId, hpAfter: ev.hp });
+              hitsLanded.push({ tick: engine.tick, time: r2(engine.roundTime, 2), bulletId: ev.bulletId, bouncesUsed: ev.bouncesUsed, x: r2(ev.x, 1), y: r2(ev.y, 1), damage: ev.damage, targetId: ev.targetId, targetName: target ? target.name : ev.targetId, hpAfter: ev.hp });
               if (firstHitLandedTime == null) firstHitLandedTime = r2(engine.roundTime, 2);
             }
             if (ev.targetId === "cand") {
               damageTaken += ev.damage;
               const shooter = engine.tanks.find((t) => t.id === ev.shooterId);
-              hitsTaken.push({ tick: engine.tick, time: r2(engine.roundTime, 2), x: r2(ev.x, 1), y: r2(ev.y, 1), shooterId: ev.shooterId, shooterName: shooter ? shooter.name : ev.shooterId, damage: ev.damage, hpAfter: ev.hp });
+              hitsTaken.push({ tick: engine.tick, time: r2(engine.roundTime, 2), bulletId: ev.bulletId, bouncesUsed: ev.bouncesUsed, x: r2(ev.x, 1), y: r2(ev.y, 1), shooterId: ev.shooterId, shooterName: shooter ? shooter.name : ev.shooterId, damage: ev.damage, hpAfter: ev.hp });
               if (firstHitTakenTime == null) firstHitTakenTime = r2(engine.roundTime, 2);
             }
           } else if (ev.type === "kill") {
             if (ev.shooterId === "cand") {
               const target = engine.tanks.find((t) => t.id === ev.targetId);
-              killsDetail.push({ tick: engine.tick, time: r2(engine.roundTime, 2), targetName: target ? target.name : ev.targetId });
+              killsDetail.push({ tick: engine.tick, time: r2(engine.roundTime, 2), bulletId: ev.bulletId, bouncesUsed: ev.bouncesUsed, targetName: target ? target.name : ev.targetId });
             }
             if (ev.targetId === "cand") {
               const shooter = engine.tanks.find((t) => t.id === ev.shooterId);
-              death = { tick: engine.tick, time: r2(engine.roundTime, 2), x: r2(ev.x, 1), y: r2(ev.y, 1), shooterId: ev.shooterId, shooterName: shooter ? shooter.name : ev.shooterId };
+              death = { tick: engine.tick, time: r2(engine.roundTime, 2), bulletId: ev.bulletId, bouncesUsed: ev.bouncesUsed, x: r2(ev.x, 1), y: r2(ev.y, 1), shooterId: ev.shooterId, shooterName: shooter ? shooter.name : ev.shooterId };
             }
           }
         }
@@ -423,7 +426,9 @@ export async function runBenchmark(rawSpec, options = {}) {
           shotsFired,
           shotsHit,
           shotsWall,
-          shotsBounced,
+          shotsBounced, bouncedShots, rangeEnds,
+          inFlightAtEnd: shotsFired - shotsHit - shotsWall - rangeEnds,
+          hitsAfterBounce: hitsLanded.filter(hit => hit.bouncesUsed > 0).length,
           shotsUnresolved: Math.max(0, shotsFired - shotsHit - shotsWall),
           hitRate: shotsFired ? r2(shotsHit / shotsFired, 4) : 0,
           wallHitRate: shotsFired ? r2(shotsWall / shotsFired, 4) : 0,

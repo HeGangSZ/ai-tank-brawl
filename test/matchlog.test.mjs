@@ -1,0 +1,40 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { MatchLogger } from "../matchlog.mjs";
+import { GameEngine } from "../engine.mjs";
+
+test("日志计入自然结算帧，手动结束不重复计时，重开不污染已结算得分", async () => {
+  const bots = ["a","b"].map(id => ({ id, name:id }));
+  const game = new GameEngine({ bots, roundLimit:2 });
+  const log = new MatchLogger({ bots, roundLimit:2 });
+  log.beginRound(game);
+  game.step(1/60);
+  log.ingest(game);
+  game.endRound();
+  log.ingest(game);
+  game.phase = "waiting";
+  game.startRound();
+  Object.assign(game.tanks[0], { x:100, y:350, angle:0 });
+  Object.assign(game.tanks[1], { x:150, y:350, angle:Math.PI });
+  log.beginRound(game);
+  game.step(1/60, [{fire:true},{fire:true}]);
+  log.ingest(game);
+  const scores = game.scoreMap();
+  game.restartMatch();
+  await log.close(game);
+  const read = async file => JSON.parse(await readFile(log.dir + "/" + file, "utf8"));
+  for (const file of ["round-0001.json", "round-0002.json"]) {
+    const r = await read(file);
+    for (const t of r.tanks) {
+      assert.equal(t.roundStats.aliveSeconds, 0.02);
+      assert.equal(t.roundStats.stillSeconds, 0.02);
+      assert.equal(t.roundStats.stuckSeconds, 0);
+    }
+  }
+  const summary = await read("summary.json");
+  assert.equal(summary.rounds[1].reason,"draw");
+  assert.equal(summary.rounds[1].winnerId,null);
+  assert.equal(summary.stats.a.score,scores.a);
+  assert.equal(summary.stats.b.score,scores.b);
+});

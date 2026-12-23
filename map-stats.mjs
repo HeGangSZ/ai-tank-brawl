@@ -1,6 +1,6 @@
 // 用当前校验器复查同一批 seed。可选第二个参数指定旧版 maps.mjs 文件。
 import { pathToFileURL } from "node:url";
-import { generateMap, validateMap, distPointSegment, SPAWN_SLOTS, CX, CY } from "./maps.mjs";
+import { wallCoverage, MAX_GENERATED_FREE, generateMap, validateMap, distPointSegment, SPAWN_SLOTS, CX, CY } from "./maps.mjs";
 
 const args = process.argv.slice(2).filter(arg => arg !== "--duel");
 const count = Number(args[0] ?? 1000);
@@ -8,6 +8,7 @@ if (!Number.isSafeInteger(count) || count < 1 || count > 0xffffffff) throw new E
 const baseline = args[1];
 const generate = baseline ? (await import(pathToFileURL(baseline))).generateMap : generateMap;
 const rejected = {}, wallCounts = {};
+let sumWalls = 0, sumFree = 0, sumSlant = 0, minSlant = 1, overTarget = 0;
 let fallback = 0, minSpawn = Infinity, minCenter = Infinity, maxRoute = 0, maxDepth = 0;
 let minFree = 1, maxFree = 0, generationMs = 0, passed = 0;
 for (let seed = 1; seed <= count; seed++) {
@@ -27,6 +28,12 @@ for (let seed = 1; seed <= count; seed++) {
     continue;
   }
   passed++;
+  const { slantRatio } = wallCoverage(map.walls);
+  sumWalls += n;
+  sumFree += v.freeRatio;
+  sumSlant += slantRatio;
+  minSlant = Math.min(minSlant, slantRatio);
+  if (v.freeRatio > MAX_GENERATED_FREE) overTarget++;
   maxRoute = Math.max(maxRoute, v.maxRoute);
   maxDepth = Math.max(maxDepth, v.maxDepth);
   minFree = Math.min(minFree, v.freeRatio);
@@ -60,5 +67,7 @@ if (process.argv.includes("--duel")) {
   duel = { timeouts, avgSeconds:ticks / count / RULES.tickRate, maxSeconds:maxTicks / RULES.tickRate };
 }
 console.log(JSON.stringify({ count, duel, passed, fallback, generationMs, wallCounts, minSpawn, minCenter,
-  accepted: passed ? { minFree, maxFree, maxRoute, maxDepth } : null, rejected }, null, 2));
-if (!baseline && (passed !== count || fallback)) process.exitCode = 1;
+  overTarget, maxGeneratedFree: MAX_GENERATED_FREE,
+  accepted: passed ? { avgWalls: sumWalls / passed, avgFree: sumFree / passed,
+    minSlant, avgSlant: sumSlant / passed, minFree, maxFree, maxRoute, maxDepth } : null, rejected }, null, 2));
+if (!baseline && (passed !== count || fallback || overTarget)) process.exitCode = 1;

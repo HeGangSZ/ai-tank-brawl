@@ -15,7 +15,7 @@ function makeMatchId(d = new Date()) {
 }
 
 export class MatchLogger {
-  constructor({ bots, matchPath, roundLimit, timeoutMs }) {
+  constructor({ bots, matchPath, roundLimit, timeoutMs }, previousWrites = Promise.resolve()) {
     const now = new Date();
     this.matchId = makeMatchId(now);
     this.dir = path.join(MATCH_DATA_DIR, this.matchId);
@@ -23,7 +23,7 @@ export class MatchLogger {
     this.roundLog = null;
     this.finished = false;
     this.rounds = [];
-    this.chain = Promise.resolve();
+    this.chain = previousWrites;
     this.enabled = true;
     this.meta = {
       schema: 1,
@@ -60,13 +60,14 @@ export class MatchLogger {
       rules: JSON.parse(JSON.stringify(engine.rules)),
       startedAt: new Date().toISOString(),
       events: [],
+      lastTick: engine.tick,
       track: new Map(),
       lastPos: new Map(),
       lastAlive: new Map(),
     };
     for (const ev of engine.events) log.events.push({ tick: engine.tick, time: r2(engine.time), ...ev });
     for (const t of engine.tanks) {
-      log.track.set(t.id, { distance: 0, stillTicks: 0, aliveTicks: 0 });
+      log.track.set(t.id, { distance: 0, stillTicks: 0, stuckTicks: 0, aliveTicks: 0 });
       log.lastPos.set(t.id, { x: t.x, y: t.y });
       log.lastAlive.set(t.id, t.alive);
     }
@@ -81,7 +82,9 @@ export class MatchLogger {
       if (ev.type === "roundStart") continue;
       log.events.push({ tick: engine.tick, time: r2(engine.time), ...ev });
     }
-    if (engine.phase === "playing") {
+    // 自然结算时 phase 已改变，手动结束时 tick 不会推进。
+    if (engine.tick > log.lastTick) {
+      log.lastTick = engine.tick;
       for (const t of engine.tanks) {
         const tr = log.track.get(t.id);
         const prev = log.lastPos.get(t.id);
@@ -90,7 +93,10 @@ export class MatchLogger {
           const moved = Math.hypot(t.x - prev.x, t.y - prev.y);
           tr.distance += moved;
           tr.aliveTicks += 1;
-          if (moved < 0.05) tr.stillTicks += 1;
+          if (moved < 0.05) {
+            tr.stillTicks++;
+            if (Math.abs(t.cmd.throttle) > 0.3) tr.stuckTicks++;
+          }
         }
         prev.x = t.x; prev.y = t.y;
         log.lastAlive.set(t.id, t.alive);
@@ -106,26 +112,28 @@ export class MatchLogger {
     this.roundLog = null;
     const perTank = new Map();
     for (const t of engine.tanks) {
-      const tr = log.track.get(t.id) || { distance: 0, stillTicks: 0, aliveTicks: 0 };
+      const tr = log.track.get(t.id) || { distance: 0, stillTicks: 0, stuckTicks: 0, aliveTicks: 0 };
       perTank.set(t.id, {
-        shots: 0, bounces: 0, wallHits: 0, hits: 0, damageDealt: 0, damageTaken: 0,
+        shots: 0, rangeEnds: 0, hitsAfterBounce: 0, bounces: 0, wallHits: 0, hits: 0, damageDealt: 0, damageTaken: 0,
         kills: 0, deaths: 0, killList: [], hitList: [], hitTakenList: [],
-        distance: r2(tr.distance, 1), stillSeconds: r2(tr.stillTicks / 60, 2), aliveSeconds: r2(tr.aliveTicks / 60, 2), deathTime: null,
+        distance: r2(tr.distance, 1), stillSeconds: r2(tr.stillTicks / RULES.tickRate, 2),
+        stuckSeconds: r2(tr.stuckTicks / RULES.tickRate, 2), aliveSeconds: r2(tr.aliveTicks / RULES.tickRate, 2), deathTime: null,
       });
     }
     for (const ev of log.events) {
       const src = ev.ownerId ? perTank.get(ev.ownerId) : null;
       if (ev.type === "shot" && src) src.shots += 1;
+      else if (ev.type === "rangeEnd" && src) src.rangeEnds++;
       else if (ev.type === "bounce" && src) src.bounces += 1;
       else if (ev.type === "wallHit" && src) src.wallHits += 1;
       else if (ev.type === "hit") {
         const sh = perTank.get(ev.shooterId);
-        if (sh) { sh.hits += 1; sh.damageDealt += ev.damage; sh.hitList.push({ tick: ev.tick, time: ev.time, targetId: ev.targetId, x: r2(ev.x, 1), y: r2(ev.y, 1) }); }
+        if (sh) { if (ev.bouncesUsed > 0) sh.hitsAfterBounce++; sh.hits += 1; sh.damageDealt += ev.damage; sh.hitList.push({ tick: ev.tick, time: ev.time, bulletId: ev.bulletId, bouncesUsed: ev.bouncesUsed, targetId: ev.targetId, x: r2(ev.x, 1), y: r2(ev.y, 1) }); }
         const tg = perTank.get(ev.targetId);
-        if (tg) { tg.damageTaken += ev.damage; tg.hitTakenList.push({ tick: ev.tick, time: ev.time, shooterId: ev.shooterId, damage: ev.damage, x: r2(ev.x, 1), y: r2(ev.y, 1), hpAfter: ev.hp }); }
+        if (tg) { tg.damageTaken += ev.damage; tg.hitTakenList.push({ tick: ev.tick, time: ev.time, bulletId: ev.bulletId, bouncesUsed: ev.bouncesUsed, shooterId: ev.shooterId, damage: ev.damage, x: r2(ev.x, 1), y: r2(ev.y, 1), hpAfter: ev.hp }); }
       } else if (ev.type === "kill") {
         const sh = perTank.get(ev.shooterId);
-        if (sh) { sh.kills += 1; sh.killList.push({ tick: ev.tick, time: ev.time, targetId: ev.targetId }); }
+        if (sh) { sh.kills += 1; sh.killList.push({ tick: ev.tick, time: ev.time, bulletId: ev.bulletId, bouncesUsed: ev.bouncesUsed, targetId: ev.targetId }); }
         const tg = perTank.get(ev.targetId);
         if (tg) { tg.deaths += 1; tg.deathTime = ev.time; }
       }
@@ -170,7 +178,7 @@ export class MatchLogger {
       reason,
       totalRounds: engine.round,
       scores: engine.scoreMap(),
-      stats: engine.stats,
+      stats: structuredClone(engine.stats),
       tanks: engine.tanks.map((t) => ({ id: t.id, name: t.name, color: t.color, score: engine.stats[t.id].score, kills: engine.stats[t.id].kills, deaths: engine.stats[t.id].deaths, damage: engine.stats[t.id].damage, hits: engine.stats[t.id].hits, roundsWon: engine.stats[t.id].roundsWon })),
       rounds: this.rounds,
     };
