@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-23T22:25:00+08:00",
+  "updatedAt": "2026-12-23T16:37:45.630Z",
   "rule": "champion = 每模型最新且最强的版本；auto = 两模型冠军 + 随机 2 个旧版本",
   "models": {
     "DeepSeek": {
       "champion": "deepseek-v34.mjs"
     },
     "Codex": {
-      "champion": "codex-v34.mjs"
+      "champion": "codex-v38.mjs"
     }
   },
   "files": {
@@ -262,6 +262,34 @@
       "version": 34,
       "rating": 96.3,
       "file": "bots/versions/codex-v34.mjs"
+    },
+    "codex-v35.mjs": {
+      "model": "Codex",
+      "version": 35,
+      "rating": 59.1,
+      "file": "bots/versions/codex-v35.mjs",
+      "note": "900×900 第三轮，73 局混合强敌，评分口径见 docs/iterations/codex-round3.md"
+    },
+    "codex-v36.mjs": {
+      "model": "Codex",
+      "version": 36,
+      "rating": 77.5,
+      "file": "bots/versions/codex-v36.mjs",
+      "note": "900×900 第三轮，73 局混合强敌，评分口径见 docs/iterations/codex-round3.md"
+    },
+    "codex-v37.mjs": {
+      "model": "Codex",
+      "version": 37,
+      "rating": 73.9,
+      "file": "bots/versions/codex-v37.mjs",
+      "note": "900×900 第三轮，73 局混合强敌，评分口径见 docs/iterations/codex-round3.md"
+    },
+    "codex-v38.mjs": {
+      "model": "Codex",
+      "version": 38,
+      "rating": 82.3,
+      "file": "bots/versions/codex-v38.mjs",
+      "note": "900×900 第三轮，73 局混合强敌，评分口径见 docs/iterations/codex-round3.md"
     }
   }
 }

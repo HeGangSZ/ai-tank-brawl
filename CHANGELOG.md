@@ -1,4 +1,14 @@
-# Changelog
+# Changelog · AI Tank Brawl
+
+## 2.3.0 — 2026-12-24
+
+- Renamed the game **AI Tank Brawl / AI 坦克大乱斗** and rewrote both READMEs
+  as player-first quick starts with hero screenshots, GIFs and demo videos.
+- Combined names and W/D/L records in one top strip. Added a dark spectator
+  view, compact replay list and collapsible tuning controls.
+- **Codex · v38** is the new Codex champion (v35–v38 archived, 52 selectable
+  entries total): less wall-hugging, fewer bounce hits taken, more open-space
+  fights, and clearly better results than v34/v28 on the compact arena.
 
 ## 2.2.0 — 2026-12-24
 

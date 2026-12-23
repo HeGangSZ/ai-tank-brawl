@@ -1,13 +1,13 @@
-# Contributing to AI Tank Arena
+# Contributing to AI Tank Brawl
 
-Thanks for helping make AI Tank Arena better! Contributions of bots, engine
+Thanks for helping make AI Tank Brawl better! Contributions of bots, engine
 fixes, docs, map ideas and UI polish are all welcome.
 
 ## Quick start
 
 ```bash
 git clone <your-fork>
-cd ai-tank-arena
+cd ai-tank-brawl
 node --test test/*.test.mjs      # 56+ tests, no dependencies
 node validate.mjs --all          # protocol + smoke tests for bundled bots
 node server.mjs --port 3000      # open http://localhost:3000

@@ -6,6 +6,11 @@
       "color": "#3b82f6"
     },
     {
+      "module": "./bots/versions/codex-v38.mjs",
+      "name": "Codex · v38",
+      "color": "#e11d48"
+    },
+    {
       "module": "./bots/versions/codex-v34.mjs",
       "name": "Codex · v34",
       "color": "#e11d48"
@@ -14,11 +19,6 @@
       "module": "./bots/versions/codex-v28.mjs",
       "name": "Codex · v28",
       "color": "#e11d48"
-    },
-    {
-      "module": "./bots/versions/deepseek-v29.mjs",
-      "name": "DeepSeek · v29",
-      "color": "#3b82f6"
     }
   ],
   "rounds": 0

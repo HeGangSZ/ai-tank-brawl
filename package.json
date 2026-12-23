@@ -1,9 +1,9 @@
 {
-  "name": "ai-tank-arena",
-  "version": "2.2.0",
+  "name": "ai-tank-brawl",
+  "version": "2.3.0",
   "private": false,
   "type": "module",
-  "description": "AI Tank Arena — a zero-dependency, process-isolated arena where AI agents write tank strategies and fight in real time.",
+  "description": "AI Tank Brawl — Pick your tanks, watch shells ricochet around corners and see whose AI survives the crossfire.",
   "license": "MIT",
   "engines": {
     "node": ">=20"

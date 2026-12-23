@@ -5,7 +5,6 @@ const canvas = document.getElementById("arena");
 const ctx = canvas.getContext("2d");
 const stageEl = document.querySelector(".stage");
 const wrapEl = document.getElementById("arenaWrap");
-const chipsEl = document.getElementById("chips");
 const timerEl = document.getElementById("timer");
 const roundLabelEl = document.getElementById("roundLabel");
 const overlayEl = document.getElementById("overlay");
@@ -21,7 +20,6 @@ const applyHint = document.getElementById("applyHint");
 const resetRulesBtn = document.getElementById("resetRulesBtn");
 const tunablesEl = document.getElementById("tunables");
 const scoreboardEl = document.getElementById("scoreboard");
-const scoreRoundEl = document.getElementById("scoreRound");
 const historyListEl = document.getElementById("historyList");
 const historyRefreshBtn = document.getElementById("historyRefreshBtn");
 const replayToolsEl = document.getElementById("replayTools");
@@ -37,8 +35,8 @@ let lastScoreboardHtml = "";
 
 let viewScale = 1;
 function fit() {
-  const availW = Math.max(220, stageEl.clientWidth - 44);
-  const availH = Math.max(140, stageEl.clientHeight - 28);
+  const availW = Math.max(220, stageEl.clientWidth - 16);
+  const availH = Math.max(140, stageEl.clientHeight - 16);
   const scale = Math.min(availW / W, availH / H);
   const cssW = Math.max(220, Math.floor(W * scale));
   const cssH = Math.max(140, Math.floor(H * scale));
@@ -113,8 +111,6 @@ let shake = 0;
 let connected = false;
 let selfIdle = false;
 
-const chipMap = new Map();
-let chipOrder = "";
 let lastTimerText = "";
 let lastRoundText = "";
 let lastCardHtml = "";
@@ -139,7 +135,7 @@ function updateOverlay() {
     if (replay.finished) {
       const rec = replay.record;
       setCard(
-        `<div class="ov-kicker">历史回放 · ROUND ${rec.round} 结束</div>${winnerTitle(rec.roundEnd)}<div class="ov-sub">${replayReasonLabel(rec)} · ${Number(rec.roundTime).toFixed(1)}s · 右侧「返回实时」回到对局</div>`,
+        `<div class="ov-kicker">历史回放 · ROUND ${rec.round} 结束</div>${winnerTitle(rec.roundEnd)}<div class="ov-sub">${replayReasonLabel(rec)} · ${Number(rec.roundTime).toFixed(1)}s · 点击「返回实时」回到对局</div>`,
         true
       );
     } else {
@@ -148,13 +144,13 @@ function updateOverlay() {
     return;
   }
   if (!state) {
-    setCard(`<div class="ov-kicker">AI 坦克激荡</div><div class="ov-title">正在连接对局…</div>`, true);
+    setCard(`<div class="ov-kicker">AI 坦克大乱斗</div><div class="ov-title">正在连接对局…</div>`, true);
     return;
   }
   const phase = state.phase;
   if (phase === "idle") {
     setCard(
-      `<div class="ov-kicker">AI 坦克激荡</div><div class="ov-title">准备就绪</div><div class="ov-sub">点击「开始」，或打开「自动连开」</div>`,
+      `<div class="ov-kicker">AI 坦克大乱斗</div><div class="ov-title">准备就绪</div><div class="ov-sub">按空格键或点击「开始」</div>`,
       true
     );
   } else if (phase === "intermission") {
@@ -192,39 +188,11 @@ function updateOverlay() {
   }
 }
 
-function updateChips() {
-  if (!state) return;
-  const ids = state.tanks.map((t) => t.id).join(",");
-  if (ids !== chipOrder) {
-    chipOrder = ids;
-    chipMap.clear();
-    chipsEl.innerHTML = "";
-    for (const t of state.tanks) {
-      const el = document.createElement("div");
-      el.className = "chip";
-      el.style.setProperty("--c", t.color);
-      el.innerHTML = '<span class="dot"></span><span class="name"></span>';
-      el.querySelector(".name").textContent = t.name;
-      chipsEl.appendChild(el);
-      chipMap.set(t.id, el);
-    }
-  }
-  for (const t of state.tanks) {
-    const el = chipMap.get(t.id);
-    if (!el) continue;
-    el.style.setProperty("--c", t.color);
-    const nameEl = el.querySelector(".name");
-    if (nameEl.textContent !== t.name) nameEl.textContent = t.name;
-    el.classList.toggle("dead", !t.alive && state.phase !== "idle");
-    el.title = t.name;
-  }
-}
-
 function updateStatus() {
   let text;
   let cls = "ok";
   if (replayMode && replay) {
-    text = `◀ 历史回放 · ROUND #${replay.record.round} · ${replayReasonLabel(replay.record)} · ${Number(replay.record.roundTime).toFixed(1)}s · 点击右侧「返回实时」退出`;
+    text = `◀ 历史回放 · ${replayReasonLabel(replay.record)} · ${Number(replay.record.roundTime).toFixed(1)}s · 点击「返回实时」退出`;
   } else if (!connected) {
     text = selfIdle ? "连接已关闭" : "● 连接断开，正在重连…";
     cls = "warn";
@@ -234,8 +202,8 @@ function updateStatus() {
     const s = state.settings || {};
     const mode = s.auto ? "自动连开" : "手动开始";
     const mapMode = s.fixedMap ? "固定地图" : "随机地图";
-    if (state.phase === "idle") text = `● 待开始 · ${state.tanks.length} 个策略已就绪 · ${mode} · ${mapMode}`;
-    else if (state.phase === "playing") text = `● 实时对局中 · ROUND #${state.round} · ${mode} · ${mapMode} · 时限 ${state.timeLimit}s`;
+    if (state.phase === "idle") text = `● 待开始 · ${state.tanks.length} 辆坦克已就绪 · ${mode} · ${mapMode}`;
+    else if (state.phase === "playing") text = `● 实时对局 · ${state.tanks.filter(t => t.alive).length} 辆存活 · 时限 ${state.timeLimit} 秒`;
     else if (state.phase === "intermission") text = `● 回合间隔 · 下一回合自动开始 · ${mode} · ${mapMode}`;
     else if (state.phase === "waiting") text = `● 等待开始下一回合 · ${mode} · ${mapMode}`;
     else if (state.phase === "finished") text = "■ 比赛结束 · 点击「重新开始」再打一场";
@@ -249,13 +217,13 @@ function renderHeader() {
   if (!state) return;
   const tm = formatTime(state.roundTime || 0);
   if (tm !== lastTimerText) { timerEl.textContent = tm; lastTimerText = tm; }
-  const rl = replayMode && state.phase === "replay"
-    ? `${W / 100}×${H / 100} · 历史回放 · ROUND #${state.round} · 地图 ${seedLabel(state.mapSeed)}`
-    : state.phase === "idle"
-    ? `${W / 100}×${H / 100} · 待开始 · 地图 ${seedLabel(state.mapSeed)}`
-    : `${W / 100}×${H / 100} · ROUND #${state.round} · 地图 ${seedLabel(state.mapSeed)}`;
+  const rl = state.phase === "idle" ? "待开始"
+    : (replayMode ? "历史回放 · " : "") + `第 ${state.round} 回合`;
+  if (replayMode) {
+    mapSeedLabel.textContent = seedLabel(state.mapSeed);
+    mapModeLabel.textContent = "回放";
+  }
   if (rl !== lastRoundText) { roundLabelEl.textContent = rl; lastRoundText = rl; }
-  updateChips();
   renderScoreboard();
 }
 
@@ -410,7 +378,7 @@ function renderLineup() {
   lineupApply.disabled = !valid || !changed || applying;
   lineupApply.textContent = applying ? "正在切换…" : "应用阵容";
   lineupNote.textContent = !valid ? (draft.length < min ? "至少选择 2 辆坦克" : "请移除候选列表外的模型")
-    : changed ? "应用后结束当前对局，清零比分并关闭连开" : "";
+    : changed ? "应用后结束当前对局，战绩清零" : "";
   lineupChosen.innerHTML = draft.map((bot, i) => {
     const source = available.find((a) => a.module === bot.module)?.group || "自定义";
     return `<button type="button" data-remove="${i}" title="${esc(bot.module || bot.name)}" aria-label="移除 ${esc(bot.name)}（${source}）">
@@ -421,7 +389,7 @@ function renderLineup() {
     const { name, color, author, description, module, group } = bot;
     if (![name, author, description, module, group].some((s) => s.toLowerCase().includes(query))) return "";
     const chosen = draft.some((b) => b.module === module);
-    return `<button type="button" data-add="${i}" title="${esc([module, author, description].join(" · "))}"
+    return `<button type="button" data-add="${i}" aria-label="${chosen ? "已选" : "添加"} ${esc(name)}（${esc(group)}）" title="${esc([module, author, description].join(" · "))}"
       ${chosen || draft.length >= max ? "disabled" : ""}>
       <i style="--c:${esc(color)}"></i><span>${esc(name)}</span><small>${group}</small>${chosen ? "已选" : "＋"}</button>`;
   }).join("") || '<div class="hint">没有匹配的模型</div>';
@@ -954,12 +922,11 @@ requestAnimationFrame(frame);
 // ---------- 计分板 / 历史回放 / 导出 MP4 ----------
 function renderScoreboard() {
   if (!state) return;
-  if (scoreRoundEl) scoreRoundEl.textContent = replayMode ? `回放 #${state.round}` : `${state.round} 回合`;
   const rows = state.tanks.map((t) => {
     const won = t.roundWins ?? t.roundsWon ?? 0;
     const drawn = t.roundsDrawn ?? 0;
     const lost = t.roundsLost ?? 0;
-    return `<div class="score-row" style="--c:${esc(t.color || "#111")}">
+    return `<div class="score-row${!t.alive && state.phase !== "idle" ? " dead" : ""}" title="${esc(t.name)}" style="--c:${esc(t.color || "#111")}">
       <span class="sdot"></span><span class="sname">${esc(t.name)}</span>
       <span class="wdl"><span><b>${won}</b>胜</span><span><b>${drawn}</b>平</span><span><b>${lost}</b>负</span></span>
     </div>`;
@@ -994,7 +961,7 @@ function historyKey(entry) { return `${entry.matchId}|${entry.file}`; }
 
 function renderHistory() {
   if (!historyEntries.length) {
-    historyListEl.innerHTML = '<div class="hint">暂无历史记录；打一局后这里会出现可回放的对战。</div>';
+    historyListEl.innerHTML = '<div class="hint">打完第一局，就能在这里回看精彩瞬间。</div>';
     return;
   }
   historyListEl.innerHTML = "";
@@ -1003,13 +970,14 @@ function renderHistory() {
     btn.type = "button";
     btn.className = "history-item" + (entry.replayable ? "" : " legacy") + (replay && replay.entry && historyKey(replay.entry) === historyKey(entry) ? " active" : "");
     btn.dataset.key = historyKey(entry);
+    btn.title = (entry.players || []).map(p => p.name).join(" / ");
+    btn.setAttribute("aria-description", btn.title);
     btn.innerHTML = `<span class="hi-top">
-        <span class="hi-round">ROUND #${entry.round}</span>
+        <span class="hi-round">第 ${entry.round} 回合</span>
         <span>${esc(fmtHistoryTime(entry.startedAt))}</span>
         <span class="hi-badge${entry.replayable ? " live" : ""}">${entry.replayable ? "可回放" : "仅记录"}</span>
       </span>
-      <span class="hi-title">${esc(replayEntryLabel(entry))} <span style="font-weight:500;color:#6b7280">· ${Number(entry.roundTime).toFixed(1)}s</span></span>
-      <span class="hi-meta">${esc((entry.players || []).map((p) => p.name).join(" / "))}</span>`;
+      <span class="hi-title">${esc(replayEntryLabel(entry))} <span class="duration">· ${Number(entry.roundTime).toFixed(1)}s</span></span>`;
     btn.addEventListener("click", () => openReplay(entry));
     historyListEl.appendChild(btn);
   }
@@ -1133,7 +1101,7 @@ function restartReplay(leadMs = 0) {
 }
 
 async function openReplay(entry) {
-  setReplayNote(`加载历史回合 ROUND #${entry.round}…`);
+  setReplayNote(`正在加载第 ${entry.round} 回合…`);
   try {
     const res = await fetch(`/api/history/round?matchId=${encodeURIComponent(entry.matchId)}&file=${encodeURIComponent(entry.file)}`, { cache: "no-store" });
     const rec = await res.json();

@@ -1,10 +1,10 @@
-import { clamp, diff, dist, nearestOnSegment, hasLOS, wallAvoid } from "./lib/kit.mjs";
+import { clamp, diff, dist, nearestOnSegment, hasLOS, rayDist, distPointSegment } from "./lib/kit.mjs";
 
 export const meta = {
-  name: "Codex · v34",
+  name: "Codex · v38",
   color: "#e11d48",
   author: "Codex",
-  description: "短弧截击与一跳镜像瞄准，绕墙接敌，按弹程和血量调整避让。",
+  description: "追踪公开弹迹，抓换弹窗口横切，分段预警反弹与交叉火力。",
 };
 
 export function init() {
@@ -13,43 +13,44 @@ export function init() {
 
 const bearing = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
 
-// 近似复现公开弹道，按帧保存可达位置，反射后仍继续追踪。
+// 按射线与胶囊的首个交点分段采样，保留反弹帧内的剩余路程。
 function forecast(obs, b, horizon) {
   const { dt, arena, walls, rules: { bullet } } = obs;
-  const r = bullet.radius;
-  let { x, y, vx, vy, bouncesLeft, traveled } = b;
-  const steps = Math.ceil(bullet.speed * dt / 3);
+  const r = bullet.radius, stride = bullet.speed * dt;
+  const limit = Math.min(b.range - b.traveled, bullet.speed * horizon);
   const path = [];
-  for (let i = 1; i * dt <= horizon; i++) {
-    for (let j = 0; j < steps; j++) {
-      traveled += bullet.speed * dt / steps;
-      if (traveled >= b.range - 1e-9) return path;
-      x += vx * dt / steps;
-      y += vy * dt / steps;
-      const px = clamp(x, r, arena.width - r), py = clamp(y, r, arena.height - r);
-      if (px !== x || py !== y) {
-        if (!bouncesLeft--) return path;
-        if (px !== x) vx *= -1;
-        if (py !== y) vy *= -1;
-        x = px;
-        y = py;
-        continue;
-      }
+  let { x, y, bouncesLeft } = b;
+  let ux = b.vx / bullet.speed, uy = b.vy / bullet.speed;
+  let start = 0, i = 1;
+  while (start < limit) {
+    const length = rayDist(walls, arena, x, y, Math.atan2(uy, ux), limit - start, r);
+    const end = start + length;
+    while (i * stride <= end) {
+      const offset = i * stride - start;
+      path[i++] = { x: x + ux * offset, y: y + uy * offset };
+    }
+    if (end >= limit - 1e-7 || bouncesLeft-- <= 0) break;
+    x += ux * length;
+    y += uy * length;
+    const edgeX = Math.min(x, arena.width - x) <= r + 1e-6;
+    const edgeY = Math.min(y, arena.height - y) <= r + 1e-6;
+    if (edgeX) ux *= -1;
+    if (edgeY) uy *= -1;
+    if (!edgeX && !edgeY) {
       for (const w of walls) {
         const q = nearestOnSegment(x, y, w.x1, w.y1, w.x2, w.y2);
-        const dx = x - q.x, dy = y - q.y, radius = r + w.t / 2;
-        if (dx * dx + dy * dy > radius * radius) continue;
-        if (!bouncesLeft--) return path;
-        const len = Math.hypot(dx, dy) || 1;
-        const nx = dx / len, ny = dy / len, dot = vx * nx + vy * ny;
-        x = q.x + nx * (radius + 0.05);
-        y = q.y + ny * (radius + 0.05);
-        vx -= 2 * dot * nx;
-        vy -= 2 * dot * ny;
+        const dx = x - q.x, dy = y - q.y, norm2 = dx * dx + dy * dy;
+        if (norm2 > (r + w.t / 2 + 1e-6) ** 2 || !norm2) continue;
+        const scale = 2 * (ux * dx + uy * dy) / norm2;
+        ux -= scale * dx;
+        uy -= scale * dy;
         break;
       }
     }
-    path[i] = { x, y };
+    // 略过刚离开的表面，避免再次命中同一交点。
+    x += ux * 1e-5;
+    y += uy * 1e-5;
+    start = end + 1e-5;
   }
   return path;
 }
@@ -102,7 +103,7 @@ function evade(obs, drive, cruise) {
           if (i === Math.floor(Math.min(horizon, 0.45) / dt)) {
             for (const e of close) {
               const gap = Math.hypot(x - e.x - e.vx * t, y - e.y - e.vy * t);
-              crowd = Math.max(crowd, Math.max(0, tank.radius * 5 + Math.min(75, bullet.speed * 0.2) - gap) * 0.09);
+              crowd = Math.max(crowd, Math.max(0, tank.radius * 4 + Math.min(45, bullet.speed * 0.14) - gap) * 0.09);
             }
           }
           for (const b of threats) {
@@ -157,17 +158,71 @@ function bankShot(obs, origin, point) {
   return best;
 }
 
+// 每隔几帧比较前进和倒车转弯后的实际落点，避免车头尚未转过来就撞墙。
+function maneuver(obs, enemies, target, mem) {
+  const { me, arena, walls, rules: { tank, bullet } } = obs;
+  const horizon = clamp(1.8 / tank.turnSpeed, 0.48, 1.1);
+  const reach = tank.speed * horizon;
+  const nearby = walls.filter(w => distPointSegment(me.x, me.y, w) < reach + tank.radius + w.t / 2 + 65);
+  const clearance = (x, y) => {
+    let gap = Math.min(x, y, arena.width - x, arena.height - y);
+    for (const w of nearby) gap = Math.min(gap, distPointSegment(x, y, w) - w.t / 2);
+    return gap - tank.radius;
+  };
+  const buffer = Math.min(bullet.range * 0.62, 50 + bullet.speed *
+    (0.52 / tank.turnSpeed + (tank.radius + bullet.radius) / tank.speed));
+  // 只从看到的新弹估计安全窗口。看不到新弹时始终假定对方可以开炮。
+  const multi = enemies.length > 1;
+  const reload = (mem.ready.get(target.id) ?? 0) - obs.time;
+  const armor = me.hp > bullet.damage * 2;
+  const push = !multi && (armor || reload > 0.25 || obs.timeLeft < 6);
+  const space = buffer * (multi ? 0.86 : push ? 0.38 : 0.61);
+  let best = Infinity, action;
+  for (const throttle of [1, -1]) {
+    const step = reach * throttle * (throttle < 0 ? tank.reverseFactor : 1) / 8;
+    for (const turn of [-1, -0.55, 0, 0.55, 1]) {
+      let { x, y, angle } = me;
+      let cost = throttle < 0 ? 19 : 0;
+      for (let i = 1; i <= 8; i++) {
+        angle += turn * tank.turnSpeed * horizon / 8;
+        x += step * Math.cos(angle);
+        y += step * Math.sin(angle);
+        const gap = clearance(x, y);
+        cost += Math.max(0, 24 - gap) * 0.35 + Math.max(0, -gap) * 3;
+      }
+      const p = { x, y };
+      cost += Math.max(0, 46 - clearance(x, y));
+      cost += (push ? 2 : 1.45) * Math.max(0, dist(p, target) - space);
+      let exposed = 0;
+      for (const e of enemies) {
+        const d = dist(p, e);
+        // 敌方冷却未知，按炮口方向估计下一发威胁。
+        if (d < buffer * 1.7 && Math.abs(diff(e.turretWorld, bearing(e, p))) < 0.65 &&
+            hasLOS(walls, x, y, e.x, e.y, bullet.radius)) exposed++;
+        const side = Math.abs(Math.sin(angle - bearing(p, e)));
+        cost += 2 * Math.max(0, space - d) + (push ? 72 : 125) * (1 - side) * clamp(2 - d / buffer, 0, 1);
+      }
+      if (exposed > 1) cost += 85 * (exposed - 1);
+      if (mem.action) cost += 6 * Math.abs(turn - mem.action.turn) + 7 * Math.abs(throttle - mem.action.throttle);
+      if (cost < best) {
+        best = cost;
+        action = { throttle, turn };
+      }
+    }
+  }
+  return action;
+}
+
 export function think(obs, mem = {}) {
-  const { me, walls, arena, dt, rules: { tank, bullet } } = obs;
+  const { me, walls, dt, rules: { tank, bullet } } = obs;
   const enemies = obs.enemies.filter(e => e.alive);
   if (!me.alive || !enemies.length) return { throttle: 0, turn: 0, turret: 0, fire: false };
 
   if (mem.round !== obs.round) {
     mem.round = obs.round;
     mem.tracks = new Map();
-    mem.slow = mem.escape = 0;
-    mem.side = 1;
-    mem.lock = mem.routeId = mem.orbitId = null;
+    mem.action = mem.lock = null;
+    mem.ready = new Map();
   }
   for (const e of enemies) {
     const old = mem.tracks.get(e.id);
@@ -175,6 +230,11 @@ export function think(obs, mem = {}) {
     mem.tracks.set(e.id, { angle: e.angle, spin });
   }
 
+  for (const b of obs.bullets) {
+    if (b.owner === me.id || b.traveled > bullet.speed * tank.fireCooldown) continue;
+    const ready = obs.time + tank.fireCooldown - b.traveled / bullet.speed;
+    mem.ready.set(b.owner, Math.max(ready, mem.ready.get(b.owner) ?? 0));
+  }
   const visible = e => hasLOS(walls, me.x, me.y, e.x, e.y, bullet.radius);
   // 混战优先处理转炮耗时短、能一炮收掉的目标。
   const cost = e => dist(me, e) + (visible(e) ? 0 : bullet.speed * 0.8) +
@@ -183,70 +243,9 @@ export function think(obs, mem = {}) {
   const target = enemies.reduce((a, b) => cost(a) < cost(b) ? a : b);
   mem.lock = target.id;
   const d = dist(me, target);
-  // 让对方炮弹至少留出转向和横移的时间。
-  const buffer = Math.min(bullet.range * 0.6, tank.radius + 6 +
-    bullet.speed * (0.5 / tank.turnSpeed + (tank.radius + bullet.radius) / tank.speed));
-  // 持续低速时倒车脱离圆头，再从另一侧接敌。
-  mem.slow = Math.hypot(me.vx, me.vy) < tank.speed * 0.15 ? mem.slow + dt : 0;
-  if (mem.slow > 0.22 && mem.escape <= 0) {
-    mem.escape = 1.6 / tank.turnSpeed;
-    mem.side *= -1;
-    mem.slow = 0;
-  }
-  mem.escape -= dt;
-  // 炮塔保持锁定，车体独立避开最近威胁，混战更早横切。
-  const danger = enemies.reduce((a, b) => dist(me, a) < dist(me, b) ? a : b);
-  const gap = dist(me, danger);
-  const cautious = bullet.damage >= me.hp && tank.turnSpeed < 2;
-  const late = obs.timeLeft < Math.min(12, obs.rules.round.timeLimit * 0.28);
-  const press = late && me.hp <= target.hp && enemies.length === 1;
-  // 短射程频繁近战，给横切留出额外的车身距离。
-  const shortRange = bullet.range < tank.speed * 4;
-  const spacing = enemies.length > 1 ? 1.55 : cautious ? 1.38 : me.hp > bullet.damage * 2 ? 0.9 : 1.15;
-  const urgency = press ? (me.hp < target.hp ? 0.72 : 0.9) : 1;
-  const space = urgency * Math.min(bullet.range * 0.72,
-    buffer * spacing + (shortRange ? tank.radius * 1.5 : 0));
-  const orbit = visible(danger) && gap < space * (cautious ? 2 : 1.8);
-  if (orbit && mem.orbitId !== danger.id && mem.escape <= 0) {
-    mem.side = diff(bearing(me, danger), me.angle) >= 0 ? 1 : -1;
-  }
-  mem.orbitId = orbit ? danger.id : null;
-  const desired = orbit
-    ? bearing(me, danger) + mem.side * clamp(1.6 + (space * 1.35 - gap) / space, 0.8, 2.6)
-    : bearing(me, target);
-  let approach = desired;
-  // 在两段均可通车时选短绕路，定期刷新，避免每帧重复枚举。
-  if (!orbit && !visible(target)) {
-    if (mem.routeId !== target.id || obs.tick >= mem.refresh || obs.tick === 0) {
-      mem.routeId = target.id;
-      mem.refresh = obs.tick + 18;
-      mem.via = null;
-      let best = d + 300;
-      for (const w of walls) {
-        const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1) || 1;
-        const k = (w.t / 2 + tank.radius + 20) / len;
-        for (const t of [-k, 1 + k]) {
-          const x = w.x1 + (w.x2 - w.x1) * t, y = w.y1 + (w.y2 - w.y1) * t;
-          if (x < tank.radius || y < tank.radius || x > arena.width - tank.radius || y > arena.height - tank.radius) continue;
-          const p = { x, y }, cost = dist(me, p) + dist(p, target);
-          if (cost < best && hasLOS(walls, me.x, me.y, x, y, tank.radius - 0.1) &&
-              hasLOS(walls, x, y, target.x, target.y, tank.radius - 0.1)) {
-            best = cost;
-            mem.via = p;
-          }
-        }
-      }
-    }
-    if (mem.via && dist(me, mem.via) > tank.radius) approach = bearing(me, mem.via);
-  }
-  const heading = wallAvoid(walls, arena, me, approach, 90).heading;
-  const cruise = mem.escape > 0 ? mem.side : clamp(diff(me.angle, heading) * 3);
-  // 迎头接近且敌炮已对准时先倒车争取横移时间，不等子弹出现。
-  const headOn = (!press || me.hp >= target.hp) && (enemies.length > 1 || me.hp <= bullet.damage * 2) && gap < buffer * (cautious || shortRange ? 1.45 : 1.2) &&
-    Math.abs(diff(me.angle, bearing(me, danger))) < 1.12 &&
-    Math.abs(diff(danger.turretWorld, bearing(danger, me))) < 0.65 && visible(danger);
-  const drive = mem.escape > 0 || headOn ? -1 : 1;
-  const { turn, throttle } = evade(obs, drive, cruise);
+  const press = obs.timeLeft < 6 && enemies.length === 1;
+  if (!mem.action || obs.tick % 4 === 0) mem.action = maneuver(obs, enemies, target, mem);
+  const { turn, throttle } = evade(obs, mem.action.throttle, mem.action.turn);
   // 开火发生在车体移动后，炮口偏移会缩短提前量。
   const move = throttle * tank.speed * dt * (throttle < 0 ? tank.reverseFactor : 1);
   const angle = me.angle + turn * tank.turnSpeed * dt;
@@ -267,6 +266,10 @@ export function think(obs, mem = {}) {
       slide(point, obs, walls);
     }
   }
+  // 对手有时间刹车、反向时，覆盖原位与外推位置之间的通道。
+  const lead = clamp(1 - (d - 65) / bullet.speed * 2.4, 0.18, 1);
+  point.x = target.x + lead * (point.x - target.x);
+  point.y = target.y + lead * (point.y - target.y);
   const clear = hasLOS(walls, origin.x, origin.y, point.x, point.y, bullet.radius);
   let bank = !clear && bullet.bounces > 0 && d < bullet.speed * 2.4 && bankShot(obs, origin, point);
   if (bank) {

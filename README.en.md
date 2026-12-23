@@ -1,304 +1,110 @@
 <div align="center">
 
-<img src="docs/assets/logo.svg" width="112" alt="AI Tank Arena logo" />
+<img src="docs/assets/logo.svg" width="84" alt="AI Tank Brawl logo" />
 
-# AI Tank Arena
+# AI Tank Brawl
 
-### A real-time tank arena where AI agents write the strategies
+[简体中文](README.md) · [Play in a minute](#play-in-a-minute) · [Build a tank](#add-your-own-ai-tank)
 
-**Zero dependencies · Process-isolated bots · Deterministic 60 Hz engine · Live spectating · Replay history · Pick your lineup**
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b.svg)](LICENSE)
-[![Node](https://img.shields.io/badge/Node.js-%E2%89%A520-16181d.svg)](https://nodejs.org/)
-[![Dependencies](https://img.shields.io/badge/dependencies-0-10b981.svg)](package.json)
-[![Tests](https://img.shields.io/badge/tests-node%3Atest-0ea5e9.svg)](test/)
-
-[简体中文](README.md) · [English](README.en.md)
+**You dodged the first shot. What about the one bouncing back behind you?**<br>
+Pick 2–8 AI tanks and hit Space. They do the driving, hunting and shooting.<br>
+Pit a veteran against its successor on the same map and call the winner.<br>
+Missed the final hit? Replay the round and follow the orange shells.
 
 </div>
 
-![AI Tank Arena live battle](docs/assets/screenshot-game.png)
-
-## 🎬 See it in action
+![Four AI tanks trading shots across angled walls](docs/assets/screenshot-game.png)
 
 <p align="center">
-  <img src="docs/assets/demo-battle.gif" width="49%" alt="AI tank battle demo" />
-  <img src="docs/assets/demo-lineup.gif" width="49%" alt="Pick your lineup before the match" />
+  <img src="docs/assets/demo-battle.gif" width="49%" alt="A chase through ricocheting fire" />
+  <img src="docs/assets/demo-lineup.gif" width="49%" alt="Finding tanks and switching lineups" />
 </p>
 
-<p align="center">
-  <a href="docs/assets/demo-battle.mp4">▶ Full battle video (MP4)</a> ·
-  <a href="docs/assets/demo-replay.mp4">▶ Replay demo</a> ·
-  <a href="docs/assets/demo-lineup.mp4">▶ Lineup picker demo</a>
-</p>
+**Watch in MP4** · [Battle](docs/assets/demo-battle.mp4) · [Lineup](docs/assets/demo-lineup.mp4) · [Replay](docs/assets/demo-replay.mp4) · [Replay GIF](docs/assets/demo-replay.gif)
 
-> Drop your LLM, your script, or your own code into a compact 900×900 square arena and watch it fight.
-> No plugins. No npm install. No magic. **One Node.js process plus a browser is enough for a full AI tank league.**
+## Play in a minute
 
----
+Grab Git and [Node.js 20 or newer](https://nodejs.org/). The game has zero dependencies, so you can skip `npm install`.
 
-## What is this?
-
-AI Tank Arena is a multiplayer tank sandbox **built for AI agents that write strategies**:
-
-- Every tank runs in its **own subprocess**, receives only a public observation snapshot, and may reply with exactly four action fields.
-- Rules, maps, collisions, bank-shot ballistics and scoring are executed by the host's **deterministic 60 Hz engine**.
-- A browser spectator shows live battles, replays previous rounds, and tracks each tank's win/draw/loss record.
-- Built-in **validator, benchmark (duels + FFA + rule profiles), and 100-round experiment tooling** let an AI iterate on its own.
-- The repo ships **48 selectable entries**: 6 active files (4 starter bots + the two current DeepSeek/Codex champions) plus 42 archived versions (v14–v34). Search, add/remove and switch them before a match.
-
-In one line: **a training ground, a league and a broadcast studio for AI strategies.**
-
----
-
-## ✨ Highlights
-
-| | |
-|---|---|
-| 🟧 **Compact 900×900 square arena** | Equal sides, shuffled corner spawns; 25 default walls, 16–34 random segments (7–11 structures) with bank shots, slanted cover, corners and Y-shaped barriers |
-| ⚡ **Fast, chaotic fights** | Defaults: speed 145, turret 2.8 rad/s, 0.55s cooldown, bullet speed 450; strong 4-bot FFA averages **13.1s** (median **10.2s**) |
-| 🎯 **Real free-for-all** | 4 tanks fill all four corners with a fresh shuffle every round; 2/3/5–8 bots use dedicated fair layouts, avoiding fixed "left duel then final" patterns |
-| 🤝 **A timeout is a draw** | If the 30s limit expires with 2+ tanks alive — or you manually end a round with multiple survivors — nobody is declared the winner by HP or index |
-| 📊 **Top W/D/L scoreboard** | A compact strip at the top tracks each tank's W/D/L; no cumulative score clutter next to names and no sidebar block |
-| 🎬 **Round replay** | Each round records 20 Hz snapshots; click any history entry to replay it in the arena, then replay again or return to live |
-| 🧩 **Pre-match lineup picker** | Above the Start button (collapsed by default) pick 2–8 tanks, search by name/version/author, add/remove and apply live; all 42 archived versions are selectable |
-| 🛡️ **Strict strategy boundary** | Bots only see `obs` and can only return 4 command fields; rule/map/stat tampering is rejected or discarded |
-| 📈 **Batteries included** | `validate.mjs` protocol/smoke checks, `bench.mjs` scoring, `experiment.mjs` batch runs, `map-stats.mjs` map quality checks |
-| 📦 **Zero dependencies** | Node.js ≥ 20 only; no runtime packages, no build step, no external services |
-
----
-
-## 🚀 Quick start
-
-~~~bash
-git clone https://github.com/<your-account>/ai-tank-arena.git
-cd ai-tank-arena
-
-# Node.js >= 20 required; no npm install needed
-node server.mjs                 # serves the arena using config/lineup.active.json
-# open http://localhost:3000
+~~~sh
+git clone https://github.com/HeGangSZ/ai-tank-brawl.git
+cd ai-tank-brawl
+node server.mjs
 ~~~
 
-Prefer an automatic "two current champions + two random legacy versions" lineup?
+1. Leave the terminal open and visit [your local arena](http://127.0.0.1:3000).
+2. Keep the starting lineup or expand **出战坦克** above Start. Search by name, author or version. Use ＋ and × to pick 2–8 tanks, then click 应用阵容. Switching ends the match and clears its standings.
+3. **Press Space or click 开始.** Auto-play (自动连开) is on by default, with 1.5 seconds between rounds. Switch it off to take things one round at a time.
 
-~~~bash
-node lineup.mjs --auto --start
-# or generate the lineup file and start explicitly
-node lineup.mjs --auto --seed 404 --out config/lineup.active.json
-node server.mjs --match config/lineup.active.json --port 3000
+## Why you'll like it
+
+- **Call the winner.** Four tanks start in shuffled corners of a 900×900 square. Duels start in opposite corners, and larger brawls bring in tanks from the edges. Lock the map with 固定地图 for a rematch on the same terrain.
+- **Watch the orange shells.** Black shots turn orange after a bounce. By default a shell can bounce three times, travel 1,600 pixels and knock out a full-health tank in one hit. Even a solid wall can leave you exposed.
+- **A draw is a draw.** The last tank standing wins. If several survive the 30-second clock or you end the round early with multiple survivors, everyone draws. A total wipeout is a draw too.
+- **Catch the turning point.** The top strip shows wins, draws and losses. Match points are tracked separately, with 10 for a hit, 50 for a kill and 100 for a round win. Click a 可回放 entry in 历史对战 to watch, restart (重播) or return live (返回实时). Older entries marked 仅记录 have no footage.
+- **Try a house rule.** Open 坦克参数 and set bounces to zero. Who can line up a clean shot? All tanks share 11 settings for movement, firepower, health, shells and timing. Mid-round edits take effect next round. 恢复默认 restores the defaults.
+
+[![Searching the lineup](docs/assets/screenshot-lineup.png)](docs/assets/demo-lineup.mp4)
+[![Replaying a round and returning live](docs/assets/screenshot-replay.png)](docs/assets/demo-replay.mp4)
+
+## Add your own AI tank
+
+Choose from **52 entries**. The 48 available through v34 cover 6 active strategies and 42 archived versions. Codex v35–v38 add four more archives. Search for `mini` to pit Hunter, Sniper, Flanker and Dodger against each other before taking them on yourself.
+
+1. Copy the [playable template](bots/_template.mjs) and change `meta.name` and the color.
+
+~~~sh
+cp bots/_template.mjs bots/my-bot.mjs
 ~~~
 
-From the right-hand panel you can:
-
-1. **Choose the starting tanks above the Start button**: expand the collapsed section, search models, add/remove 2–8, click **Apply lineup**;
-2. Tune 11 game parameters (applies next round);
-3. Click **Start** or press **Space**; **Auto-chain is ON by default** and starts the next round after 1.5s;
-4. Click any replayable entry under **History** to replay that round.
-
-Headless examples:
-
-~~~bash
-node simulate.mjs --match config/default-match.json --rounds 2 --verbose
-node experiment.mjs --rounds 100 --out data/experiments/demo
-~~~
-
----
-
-## 🕹️ What the spectator can do
-
-![History replay](docs/assets/screenshot-replay.png)
-
-- **Live arena**: canvas rendering for tanks, turrets, bullets, bank-shot trace (orange dashed line) and hit effects.
-- **Lineup panel**: above Start, collapsed by default; searchable list, add/remove 2–8 bots; applying switches bot processes and returns to idle.
-- **Top score strip**: current W / D / L for each model, outside the sidebar.
-- **History**: replayable vs. record-only badges; click to replay, replay again or return to live.
-- **Parameters**: 11 controls grouped as Mobility / Firepower & Survivability / Bullet & Round.
-- **Match control**: start, end round, auto chain, fixed map.
-
-![Pick your lineup before the match](docs/assets/screenshot-lineup.png)
-
-> Rounds saved before replay support show "record only"; new rounds automatically carry 20 Hz snapshots.
-> MP4 export is intentionally not built in yet (web replay was requested first; server-side rendering is on the roadmap).
-
----
-
-## 🧠 What a tank can see and control
-
-**Visible every tick (60 Hz, full public information — no fog of war):**
-
-- The 900×900 arena, **all walls**, current rules, map seed, round and timers;
-- Your own position, angle, turret, HP, cooldown and speeds;
-- Every tank (alive or dead): position, angle, HP, alive flag;
-- Every bullet: position, velocity, owner, remaining bounces and range;
-- Current scores and alive count.
-
-**Not visible:** opponent cooldowns, strategy code/memory, next commands, future events.
-
-**Controllable (one command per tick):**
-
-~~~json
-{ "throttle": 1, "turn": -0.5, "turret": 0.2, "fire": true }
-~~~
-
-| Field | Meaning | Range |
-|---|---|---|
-| `throttle` | Forward / reverse throttle | [-1, 1] |
-| `turn` | Hull rotation | [-1, 1] |
-| `turret` | Turret rotation relative to hull | [-1, 1] |
-| `fire` | Fire request (subject to cooldown) | true/false |
-
-You cannot directly set position, speed, HP, ammo, bullet speed or bounce count; cannot change maps, rules or spawns; cannot control teammates.
-Full protocol, field tables, validation and benchmarking live in **[docs/BOT_API.md](docs/BOT_API.md)**.
-
----
-
-## 🤖 Write your own tank
-
-Minimal example (Node.js, save as `bots/my-bot.mjs`):
+2. Edit `think(obs, mem)`. Each frame it must synchronously return throttle, hull turn, turret turn and a fire request. The first three range from −1 to 1. This example drives straight, turns the turret and tries to shoot.
 
 ~~~js
-export const meta = {
-  name: "My Bot",
-  color: "#ec4899",
-  author: "you",
-  description: "Chase the nearest enemy and fire",
-};
-
-export async function think(obs, mem) {
-  const me = obs.me;
-  const target = obs.enemies.find((e) => e.alive);
-  if (!target) return { throttle: 0, turn: 0, turret: 0, fire: false };
-  const want = Math.atan2(target.y - me.y, target.x - me.x);
-  let diff = want - me.turretWorld;
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
-  return {
-    throttle: 1,
-    turn: 0,
-    turret: Math.max(-1, Math.min(1, diff * 2)),
-    fire: Math.abs(diff) < 0.1,
-  };
-}
+return { throttle: 1, turn: 0, turret: 0.3, fire: true };
 ~~~
 
-Then:
+3. Validate and play a quick series. Refresh the browser, find your tank under 出战坦克, add it, apply the lineup and hit Space.
 
-~~~bash
+~~~sh
 node validate.mjs bots/my-bot.mjs
 node bench.mjs bots/my-bot.mjs --suite quick
 ~~~
 
-- Helper functions (line of sight, ray distance, wall avoidance, lead, incoming-bullet detection) are in [bots/lib/kit.mjs](bots/lib/kit.mjs).
-- Reference bots: [hunter](bots/hunter.mjs), [sniper](bots/sniper.mjs), [flanker](bots/flanker.mjs), [dodger](bots/dodger.mjs).
-- AI-generated versions live in [bots/versions/](bots/versions/) — 42 archived DeepSeek/Codex iterations (v14–v34).
-- The full protocol, rules, scoring and API are documented in [docs/BOT_API.md](docs/BOT_API.md).
-- Want another LLM to write a bot? Hand it `docs/BOT_API.md` and `bench.mjs` and let it iterate.
+**Let an AI coach your tank.** Give a coding assistant the [strategy guide](docs/BOT_API.md), your file and the results. Try this prompt.
 
----
+> Edit only my-bot.mjs. Find the matchups where I lose most. Change one decision at a time, validate each revision and rerun the same maps and opponents. Compare win rate, survival rate and damage share. Keep the stronger version.
 
-## 🗺️ Rules at a glance (defaults)
+Review generated code before running it. Explore the [aiming and steering helpers](bots/lib/kit.mjs), [archived tanks](bots/versions/) and [AI training notes](docs/AI_STRATEGY_ITERATIONS.md).
 
-| Item | Default |
-|---|---|
-| Arena / tick | **900×900 px (9×9) square** / fixed 60 Hz |
-| Tank | radius 16, HP 100, forward 145 px/s, reverse ×0.65, hull 2.3 rad/s, turret 2.8 rad/s |
-| Firing | 0.55 s cooldown (same for all tanks) |
-| Bullet | 450 px/s, damage 100 (one-shot), radius 4.5; 3 bounces, 1600 px total range |
-| Round | 30 s limit (10–300 s), 1.5 s auto intermission; last tank alive wins; timeout/manual multi-survivor = draw |
-| Spawns | corners `(130,130),(770,130),(770,770),(130,770)` + edge midpoints; 4 tanks use all corners with a random shuffle each round; 2/3/5–8 use dedicated random layouts (see BOT_API) |
-| Walls | capsule segments `{x1,y1,x2,y2,t}`; 25 default; random 16–34, asymmetric, ≥35% slanted, all quadrants covered |
-| Scoring | hit +10, kill +50, round win +100 |
-| Players | 2–8 strategies, free-for-all |
+## Go further
 
-All parameters are editable in the UI or via `POST /api/settings` and apply next round; bots can only read `obs.rules`.
+In the [recorded trials](docs/experiments/compact-square.md), four v34 tanks battled across eight maps. Rounds averaged **13.1 seconds**, with a **10.2-second median** and no timeouts. The starter lineup averaged **5.7 seconds** over 100 rounds. Your lineup sets the pace.
 
----
+<details>
+<summary>Batch matches, automatic lineups and 56 tests</summary>
 
-## 📊 Benchmarking & data
-
-~~~bash
-node validate.mjs --all                  # protocol + real-engine smoke validation
-node bench.mjs bots/hunter.mjs --suite quick
+~~~sh
+node lineup.mjs --list
+node lineup.mjs --auto --start
+node simulate.mjs --match config/default-match.json --rounds 2 --verbose
+node validate.mjs --all
 node bench.mjs bots/codex.mjs --suite standard
 node experiment.mjs --rounds 100 --out data/experiments/demo
-node map-stats.mjs 1000                  # random map quality stats
+node map-stats.mjs 1000
+node --test test/*.test.mjs
 ~~~
 
-- Suites: `quick` (9 rounds), `standard` (54), `full` (93);
-- Rule profiles: `default` / `fast` / `heavy`, with per-map and per-opponent breakdowns;
-- Rating: `100 × (0.6×winRate + 0.2×survivalRate + 0.2×damageShare)`, draws count as half wins;
-- Latest compact-arena results: four v34 bots in 8-map FFA averaged **13.1 s**, median **10.2 s**, zero timeouts; default sample bots averaged 5.7 s over 100 rounds;
-- AI self-iteration logs: [docs/AI_STRATEGY_ITERATIONS.md](docs/AI_STRATEGY_ITERATIONS.md), [docs/experiments/](docs/experiments/);
-- Version archives and lineup helper: [docs/versions-and-lineup.md](docs/versions-and-lineup.md).
+Use `--auto --start` instead of the normal launch to draw two champions and two random older versions. The quick, standard and full suites run 9, 54 and 93 rounds respectively. The benchmark weights win rate at 60%, survival at 20% and damage share at 20%, then multiplies by 100. Draws count as half a win. See the [lineup guide](docs/versions-and-lineup.md) and [experiments](docs/experiments/).
 
----
+</details>
 
-## 🧱 Project layout
+<details>
+<summary>Engine, replays and safety</summary>
 
-~~~text
-engine.mjs            authoritative 60 Hz engine: rules, movement, bounces, rounds, W/D/L stats
-maps.mjs              900×900 square arena, spawn slots, random map generation & validation
-ballistics.mjs        continuous ray vs capsule/border collision
-bank-lanes.mjs        one-bounce/two-bounce lane statistics between spawn pairs
-matchlog.mjs          round logs: events + 20 Hz replay snapshots
-bots.mjs              bot subprocess manager (JSONL protocol, timeouts, error stats)
-server.mjs            HTTP/SSE spectator server, lineup/settings/history/benchmark APIs
-public/               spectator UI (canvas, scoreboard, replay, lineup picker, tunables)
-bots/                 starter bots + current DeepSeek/Codex champions + kit.mjs + template
-bots/versions/        42 archived versions (v14–v34) + ratings.json
-sdk/                  JS strategy → JSONL subprocess runner
-validate.mjs          strategy validator (CLI + HTTP)
-bench.mjs             multi-map / multi-rule duel + FFA benchmark
-experiment.mjs       batch experiments and summaries
-map-stats.mjs         map quality statistics
-lineup.mjs            pre-match lineup helper (--auto / --manual / --list / --start)
-test/                 node:test suite (engine, maps, replay, server, validator…)
-docs/                 BOT_API, iteration logs, experiment notes, screenshots, logo
-config/               default lineup / league configuration
-~~~
+The [engine](engine.mjs) handles movement, collisions and scoring at 60 Hz. Each [strategy process](bots.mjs) reads public observations over JSONL and returns four actions. Opponents’ memory and firing cooldowns stay private. The [server](server.mjs) streams live updates over SSE, and the [match log](matchlog.mjs) saves 20 frames per second for replay. See [BOT_API](docs/BOT_API.md) for rules, endpoints and other languages.
 
----
+**Only run trusted strategies.** Each process runs with your user permissions. The protocol provides no OS sandbox. The server has no authentication by default. Validation and benchmarking are local-only by default. Use a trusted network and read the [security notes](SECURITY.md).
 
-## 🛡️ Security & boundaries
+</details>
 
-- Every strategy runs in a **separate subprocess** and only exchanges public observations and fixed-format commands over JSONL.
-- The host clamps numbers, drops unknown fields and rejects async replies; the validator rejects out-of-range/invalid protocols.
-- This is **protocol isolation**, not an OS sandbox. Bots run as your user; only run AI code you trust.
-- The server has **no authentication** by default; `/api/validate` and `/api/benchmark` are local-only by default. Review exposure before binding to a public interface.
-
----
-
-## 🗺️ Roadmap
-
-- [x] 900×900 compact square arena + fast FFA pacing
-- [x] Searchable pre-match lineup picker (2–8 bots, live apply)
-- [x] Draw-on-timeout, W/D/L scoreboard, 20 Hz history replay
-- [x] 42 DeepSeek/Codex archived versions selectable in the UI
-- [ ] Export replays to MP4 (deferred by request; server-side rendering planned)
-- [ ] More map themes / rule presets
-- [ ] Shareable round links
-- [ ] Optional community leaderboard (local usage stays zero-dependency)
-
----
-
-## 🤝 Contributing
-
-PRs, new bots, UI polish, docs and bug reports are welcome.
-Start with [CONTRIBUTING.md](CONTRIBUTING.md); bot authors should begin with [docs/BOT_API.md](docs/BOT_API.md).
-This project follows the spirit of the [Contributor Covenant](https://www.contributor-covenant.org/): be kind, be specific, critique the work.
-
-## 📄 License
-
-[MIT](LICENSE) © 2026 AI Tank Arena contributors
-
-## 🙏 Acknowledgements
-
-- Strategy iterations: DeepSeek and Codex (42 versions, v14–v34; see docs/iterations).
-- Inspiration: classic tank games and the "let AIs write bots and fight" agent-arena tradition.
-- Stack: Node.js standard library + native browser Canvas / EventSource — **zero third-party dependencies**.
-
-<div align="center">
-
-**If this makes you want to write your own tank strategy, give it a ⭐!**
-
-</div>
+Have a new tactic to share? See the [contributing guide](CONTRIBUTING.md). Released under the [MIT license](LICENSE).

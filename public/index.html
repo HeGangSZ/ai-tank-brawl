@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AI 坦克激荡</title>
+  <title>AI 坦克大乱斗</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%2316181d'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='7'%20fill='%23f59e0b'/%3E%3Crect%20x='14.5'%20y='3'%20width='3'%20height='11'%20rx='1.5'%20fill='%23f59e0b'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -11,15 +11,18 @@
   <div class="app">
     <header class="topbar">
       <div class="brand">
-        <h1>AI 坦克激荡</h1>
-        <div class="meta" id="roundLabel">9×9 · 待开始</div>
+        <svg class="mark" viewBox="0 0 48 48" fill="currentColor" aria-hidden="true">
+          <path d="M5 29h36l-5-10H11zM14 17h18l-4-7H18zM29 12h17v4H29z"/>
+          <rect x="4" y="31" width="38" height="9" rx="4.5"/>
+          <path stroke="#161921" stroke-width="4" stroke-dasharray="4 4" d="M9 35.5h29"/>
+        </svg>
+        <h1>AI 坦克大乱斗</h1><span class="tagline">选好阵容，看谁笑到最后</span>
       </div>
-      <div class="chips" id="chips"></div>
+      <div class="meta" id="scoreRound"><span id="roundLabel">待开始</span></div>
       <div class="timer" id="timer">00:00.0</div>
     </header>
-    <div class="top-score" aria-label="胜平负计分板">
-      <span class="top-score-title">计分板 <span class="tiny-badge" id="scoreRound">0 回合</span></span>
-      <div id="scoreboard" class="scoreboard-strip" aria-label="胜平负计分板"></div>
+    <div id="chips">
+      <div id="scoreboard" class="scoreboard-strip" role="region" tabindex="0" aria-label="胜平负计分板"></div>
     </div>
     <div class="workspace">
       <main class="stage">
@@ -27,7 +30,7 @@
           <canvas id="arena" aria-label="坦克对战观战画布"></canvas>
           <div class="overlay show" id="overlay">
             <div class="overlay-card" id="overlayCard">
-              <div class="ov-kicker">AI 坦克激荡</div>
+              <div class="ov-kicker">AI 坦克大乱斗</div>
               <div class="ov-title">正在连接对局…</div>
             </div>
           </div>
@@ -35,38 +38,48 @@
       </main>
       <aside class="panel" id="panel" aria-label="对局控制与参数">
         <section class="panel-sec">
-          <div class="sec-title">对局控制</div>
           <details class="lineup">
-            <summary>出战坦克 2~8 <span id="lineupCount" class="tiny-badge"></span></summary>
+            <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>出战坦克 <span id="lineupCount" class="tiny-badge"></span></summary>
             <fieldset id="lineupBox" disabled aria-label="选择出战坦克">
-              <input id="lineupSearch" type="search" autocomplete="off" aria-label="搜索坦克、模型或版本" placeholder="搜索坦克/模型/版本…">
+              <div class="hint">选择 2–8 辆坦克</div>
+              <input id="lineupSearch" type="search" autocomplete="off" aria-label="搜索坦克、模型或版本" placeholder="搜索名字、作者或版本…">
               <div id="lineupChosen" aria-label="已选阵容"></div>
               <div id="lineupPool" aria-label="可用模型"></div>
               <button id="lineupApply" type="button" class="ghost-btn" disabled>应用阵容</button>
               <div id="lineupNote" role="status">正在加载模型…</div>
             </fieldset>
           </details>
-          <button id="startBtn" disabled class="primary-btn" type="button" title="开始 / 开始下一回合（快捷键：空格）">开始</button>
-          <button id="endBtn" disabled class="secondary-btn" type="button">结束本回合</button>
+          <div class="actions">
+            <button aria-keyshortcuts="Space" id="startBtn" disabled class="primary-btn" type="button" title="开始 / 开始下一回合（快捷键：空格）">开始</button>
+            <button id="endBtn" disabled class="secondary-btn" type="button">结束本回合</button>
+          </div>
           <label class="toggle-row">
             <input type="checkbox" id="autoToggle" checked>
             <span class="toggle-track"><span class="toggle-thumb"></span></span>
-            <span class="toggle-text"><strong>自动连开</strong><em>回合结束后按连开间隔倒计时</em></span>
+            自动连开
           </label>
           <label class="toggle-row">
             <input type="checkbox" id="fixedMapToggle">
             <span class="toggle-track"><span class="toggle-thumb"></span></span>
-            <span class="toggle-text"><strong>固定地图</strong><em>不随机换图，沿用当前地图</em></span>
+            固定地图
           </label>
           <div class="map-line">
             <span>地图 <b id="mapSeedLabel">#000000</b></span>
             <span class="badge" id="mapModeLabel">默认</span>
           </div>
           <div class="hint" id="applyHint" role="status"></div>
+          <details class="settings">
+            <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h4m6 0h10M2 17h10m6 0h4"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>坦克参数</summary>
+            <div class="sec-head">
+              <span class="hint">所有坦克共用，下一回合生效</span>
+              <button id="resetRulesBtn" class="ghost-btn" type="button">恢复默认</button>
+            </div>
+            <div id="tunables" class="tunables"></div>
+          </details>
         </section>
-        <section class="panel-sec">
+        <section class="panel-sec history">
           <div class="sec-head">
-            <div class="sec-title">历史对战</div>
+            <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7M12 7v5l4 2"/></svg>历史对战</h2>
             <button id="historyRefreshBtn" class="ghost-btn" type="button">刷新</button>
           </div>
           <div class="replay-tools" id="replayTools" hidden>
@@ -76,20 +89,11 @@
           <div class="hint" id="replayNotice" hidden></div>
           <div id="historyList" class="history-list"><div class="hint">加载中…</div></div>
         </section>
-        <section class="panel-sec">
-          <div class="sec-head">
-            <div class="sec-title">坦克参数</div>
-            <button id="resetRulesBtn" class="ghost-btn" type="button">恢复默认</button>
-          </div>
-          <div class="hint">修改后<strong>下一回合生效</strong>，所有坦克共用。</div>
-          <div id="tunables" class="tunables"></div>
-        </section>
-        <div class="panel-note">黑弹直射 · 橙弹已反弹 · 反弹用完或超射程后消失</div>
       </aside>
     </div>
     <footer class="statusbar">
       <span id="status" class="ok">连接中…</span>
-      <span class="legend">墙体每回合可随机 · 参数只在右侧面板调整 · 所有坦克同一套规则</span>
+      <span class="legend">900 × 900　·　黑弹直射　·　橙弹已反弹　·　反弹用完或超射程后消失</span>
     </footer>
   </div>
   <script type="module" src="/app.js"></script>
