@@ -11,3 +11,7 @@ data/experiments/*
 !data/experiments/README.md
 data/iterations/*
 !data/iterations/README.md
+videos/*.mp4
+videos/*.png
+videos/candidates/
+raw-videos/

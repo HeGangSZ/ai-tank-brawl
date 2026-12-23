@@ -1,0 +1,267 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-12-23T22:25:00+08:00",
+  "rule": "champion = 每模型最新且最强的版本；auto = 两模型冠军 + 随机 2 个旧版本",
+  "models": {
+    "DeepSeek": {
+      "champion": "deepseek-v34.mjs"
+    },
+    "Codex": {
+      "champion": "codex-v34.mjs"
+    }
+  },
+  "files": {
+    "deepseek-v14.mjs": {
+      "model": "DeepSeek",
+      "version": 14,
+      "rating": 85.4,
+      "file": "bots/versions/deepseek-v14.mjs"
+    },
+    "deepseek-v15.mjs": {
+      "model": "DeepSeek",
+      "version": 15,
+      "rating": 83.8,
+      "file": "bots/versions/deepseek-v15.mjs"
+    },
+    "deepseek-v16.mjs": {
+      "model": "DeepSeek",
+      "version": 16,
+      "rating": 71.8,
+      "file": "bots/versions/deepseek-v16.mjs"
+    },
+    "deepseek-v17.mjs": {
+      "model": "DeepSeek",
+      "version": 17,
+      "rating": 82.3,
+      "file": "bots/versions/deepseek-v17.mjs"
+    },
+    "deepseek-v18.mjs": {
+      "model": "DeepSeek",
+      "version": 18,
+      "rating": 72.9,
+      "file": "bots/versions/deepseek-v18.mjs"
+    },
+    "deepseek-v19.mjs": {
+      "model": "DeepSeek",
+      "version": 19,
+      "rating": 77.4,
+      "file": "bots/versions/deepseek-v19.mjs"
+    },
+    "deepseek-v20.mjs": {
+      "model": "DeepSeek",
+      "version": 20,
+      "rating": 84.9,
+      "file": "bots/versions/deepseek-v20.mjs"
+    },
+    "deepseek-v21.mjs": {
+      "model": "DeepSeek",
+      "version": 21,
+      "rating": 88.1,
+      "file": "bots/versions/deepseek-v21.mjs"
+    },
+    "deepseek-v22.mjs": {
+      "model": "DeepSeek",
+      "version": 22,
+      "rating": 85.0,
+      "file": "bots/versions/deepseek-v22.mjs"
+    },
+    "deepseek-v23.mjs": {
+      "model": "DeepSeek",
+      "version": 23,
+      "rating": 82.3,
+      "file": "bots/versions/deepseek-v23.mjs"
+    },
+    "deepseek-v24.mjs": {
+      "model": "DeepSeek",
+      "version": 24,
+      "rating": 85.1,
+      "file": "bots/versions/deepseek-v24.mjs"
+    },
+    "deepseek-v25.mjs": {
+      "model": "DeepSeek",
+      "version": 25,
+      "rating": 87.4,
+      "file": "bots/versions/deepseek-v25.mjs"
+    },
+    "deepseek-v26.mjs": {
+      "model": "DeepSeek",
+      "version": 26,
+      "rating": 79.8,
+      "file": "bots/versions/deepseek-v26.mjs"
+    },
+    "deepseek-v27.mjs": {
+      "model": "DeepSeek",
+      "version": 27,
+      "rating": 88.6,
+      "file": "bots/versions/deepseek-v27.mjs"
+    },
+    "deepseek-v28.mjs": {
+      "model": "DeepSeek",
+      "version": 28,
+      "rating": 88.9,
+      "file": "bots/versions/deepseek-v28.mjs"
+    },
+    "deepseek-v29.mjs": {
+      "model": "DeepSeek",
+      "version": 29,
+      "rating": 84.4,
+      "file": "bots/versions/deepseek-v29.mjs"
+    },
+    "deepseek-v30.mjs": {
+      "model": "DeepSeek",
+      "version": 30,
+      "rating": 84.7,
+      "file": "bots/versions/deepseek-v30.mjs"
+    },
+    "deepseek-v31.mjs": {
+      "model": "DeepSeek",
+      "version": 31,
+      "rating": 88.2,
+      "file": "bots/versions/deepseek-v31.mjs"
+    },
+    "deepseek-v32.mjs": {
+      "model": "DeepSeek",
+      "version": 32,
+      "rating": 73.7,
+      "file": "bots/versions/deepseek-v32.mjs"
+    },
+    "deepseek-v33.mjs": {
+      "model": "DeepSeek",
+      "version": 33,
+      "rating": 82.2,
+      "file": "bots/versions/deepseek-v33.mjs"
+    },
+    "deepseek-v34.mjs": {
+      "model": "DeepSeek",
+      "version": 34,
+      "rating": 85.1,
+      "file": "bots/versions/deepseek-v34.mjs"
+    },
+    "codex-v14.mjs": {
+      "model": "Codex",
+      "version": 14,
+      "rating": 96.7,
+      "file": "bots/versions/codex-v14.mjs"
+    },
+    "codex-v15.mjs": {
+      "model": "Codex",
+      "version": 15,
+      "rating": 88.6,
+      "file": "bots/versions/codex-v15.mjs"
+    },
+    "codex-v16.mjs": {
+      "model": "Codex",
+      "version": 16,
+      "rating": 89.1,
+      "file": "bots/versions/codex-v16.mjs"
+    },
+    "codex-v17.mjs": {
+      "model": "Codex",
+      "version": 17,
+      "rating": 93.3,
+      "file": "bots/versions/codex-v17.mjs"
+    },
+    "codex-v18.mjs": {
+      "model": "Codex",
+      "version": 18,
+      "rating": 94.7,
+      "file": "bots/versions/codex-v18.mjs"
+    },
+    "codex-v19.mjs": {
+      "model": "Codex",
+      "version": 19,
+      "rating": 90.3,
+      "file": "bots/versions/codex-v19.mjs"
+    },
+    "codex-v20.mjs": {
+      "model": "Codex",
+      "version": 20,
+      "rating": 93.7,
+      "file": "bots/versions/codex-v20.mjs"
+    },
+    "codex-v21.mjs": {
+      "model": "Codex",
+      "version": 21,
+      "rating": 93.7,
+      "file": "bots/versions/codex-v21.mjs"
+    },
+    "codex-v22.mjs": {
+      "model": "Codex",
+      "version": 22,
+      "rating": 95.8,
+      "file": "bots/versions/codex-v22.mjs"
+    },
+    "codex-v23.mjs": {
+      "model": "Codex",
+      "version": 23,
+      "rating": 93.3,
+      "file": "bots/versions/codex-v23.mjs"
+    },
+    "codex-v24.mjs": {
+      "model": "Codex",
+      "version": 24,
+      "rating": 83.1,
+      "file": "bots/versions/codex-v24.mjs"
+    },
+    "codex-v25.mjs": {
+      "model": "Codex",
+      "version": 25,
+      "rating": 95,
+      "file": "bots/versions/codex-v25.mjs"
+    },
+    "codex-v26.mjs": {
+      "model": "Codex",
+      "version": 26,
+      "rating": 93.6,
+      "file": "bots/versions/codex-v26.mjs"
+    },
+    "codex-v27.mjs": {
+      "model": "Codex",
+      "version": 27,
+      "rating": 89.8,
+      "file": "bots/versions/codex-v27.mjs"
+    },
+    "codex-v28.mjs": {
+      "model": "Codex",
+      "version": 28,
+      "rating": 89.8,
+      "file": "bots/versions/codex-v28.mjs"
+    },
+    "codex-v29.mjs": {
+      "model": "Codex",
+      "version": 29,
+      "rating": 90.9,
+      "file": "bots/versions/codex-v29.mjs"
+    },
+    "codex-v30.mjs": {
+      "model": "Codex",
+      "version": 30,
+      "rating": 89.6,
+      "file": "bots/versions/codex-v30.mjs"
+    },
+    "codex-v31.mjs": {
+      "model": "Codex",
+      "version": 31,
+      "rating": 89.2,
+      "file": "bots/versions/codex-v31.mjs"
+    },
+    "codex-v32.mjs": {
+      "model": "Codex",
+      "version": 32,
+      "rating": 95.5,
+      "file": "bots/versions/codex-v32.mjs"
+    },
+    "codex-v33.mjs": {
+      "model": "Codex",
+      "version": 33,
+      "rating": 91.7,
+      "file": "bots/versions/codex-v33.mjs"
+    },
+    "codex-v34.mjs": {
+      "model": "Codex",
+      "version": 34,
+      "rating": 96.3,
+      "file": "bots/versions/codex-v34.mjs"
+    }
+  }
+}

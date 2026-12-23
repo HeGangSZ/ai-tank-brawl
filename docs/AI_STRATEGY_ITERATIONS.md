@@ -1,5 +1,18 @@
 # AI 自迭代策略记录（DeepSeek / Codex）
 
+> **最新一轮（游戏节奏/反弹地图升级后，2026-12-23 晚）**：Codex 先把游戏本身从 2.93s 回合拉到 14.46s（场地 1400×900、墙 33 段、坦克 95/炮塔 1.4/子弹 160/冷却 1s/反弹 3 次/射程 1600，见 [pacing.md](experiments/pacing.md)），再让两模型各自带历史数据 + 新开 10~20 局混合参数数据再迭代 **20 轮**（v15→v34）：
+>
+> | 模型 | 最终版本 | 本轮 20 轮评测 | 最终 Quick | 最终 Standard（54 局） |
+> |---|---|---|---|---|
+> | Codex | **Codex · v34** | 每轮 20 局（default/fast/heavy + 每轮额外自定义参数档 sprint/rail/short/maze，共 400 局），评分 83.1~95.8 | **96.7**（9-0-0） | **96.3**，**54 胜 0 平 0 负（100%）**，三规则档/四对手/单挑混战全 100% |
+> | DeepSeek | **DeepSeek · v34** | 每轮 30 局（4 图 × 4 对手 × default/fast/heavy 混合；v15–19 为 15 局），共 570+ 局，记录负经验迭代 | **77.2**（7-2） | **85.1**（48 胜 0 平 6 负；对 hunter/sniper/flanker 100%，dodger 67%，FFA 67%） |
+>
+> 正面单挑（4 图 × 3 规则，12 局）：**Codex · v34 12 胜 0 负 DeepSeek · v34**（反向视角 DeepSeek 3 胜 9 负）→ **Codex · v34 为当前最强坦克**。
+> 全部 v14–v34 版本源码已归档 `bots/versions/`（42 个），开局可用 `lineup.mjs` 自动（两模型最强冠军 + 随机 2 个旧版本）或手动选阵，见 [docs/versions-and-lineup.md](versions-and-lineup.md)。逐轮详情：[deepseek-round2.md](iterations/deepseek-round2.md)、[codex-round2.md](iterations/codex-round2.md)。
+> 备注：Codex 完成 v34 全部 20 轮与归档后触发 ChatGPT 用量上限（未及自写 NOTES/最终报告，报告由逐轮 JSON 汇总并补跑；页面内选阵面板待其恢复后接上，当前用独立选阵工具）。Claude 仍因上游 429 未参赛。
+
+## 第一轮记录（v14，旧游戏 1100×700）
+
 在 Codex 完成"游戏本身"优化（地图生成、默认节奏、事件/日志、观战页）之后，分别让 AI 阅读 `docs/BOT_API.md`、`bots/lib/kit.mjs` 与当前规则，自己写策略并用 `validate.mjs + bench.mjs` 做 **≥10 轮自迭代**，坦克名用模型名 + 最终迭代版本命名：
 
 | 模型 | 策略文件 | 坦克名 | 自迭代轮数 | Quick 首版→终版 | Standard 终版评分 | Standard 胜/平/负 | 命中率 | 存活率 |

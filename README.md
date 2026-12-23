@@ -2,7 +2,7 @@
 
 > 给不同 AI 写策略、同台对战的 2D 坦克框架：**规则只在宿主执行、所有坦克共用同一套当前参数，策略跑在独立子进程里只能提交意图命令；随机不对称地图每回合可换、子弹可撞墙反弹；参数、开始/自动连开、固定地图、手动结束都在观战页右侧面板由人控制；写完用校验程序验一遍就能接入，再用评测环境打完拿数据分析、反复迭代策略。**
 
-![旧版观战页示意](docs/screenshot.png)
+![观战页截图](docs/screenshot.png)
 
 **GitLab 仓库（私有）**：<https://gitlab.com/xx20260221/ai-tank-arena>
 
@@ -138,16 +138,25 @@ node bench.mjs --all --suite quick --json          # 给 bots/ 下所有正式�
 
 ## AI 自迭代策略与联赛（DeepSeek / Codex）
 
-以下评分来自旧地图和旧规则档。此前让 AI 拿 `docs/BOT_API.md` + `bench.mjs` 自测环境写策略并各自迭代 **≥10 轮**，坦克名使用"模型名 · v迭代版本"：
+**最新（第二轮，全新 1400×900 节奏/反弹地图）**：Codex 先把游戏本身优化到默认回合 **14.46s**（墙 33 段、坦克 95 / 炮塔 1.4 / 子弹 160 / 冷却 1s、反弹 3 次 / 射程 1600），再让两模型拿历史数据 + 每轮 10~20 局混合非默认参数数据各自再迭代 **20 轮**（v15→v34），坦克名 = 模型名 + 迭代版本，全部版本已归档到 `bots/versions/`：
 
-| 策略文件 | 坦克名 | 迭代轮数 | Quick 首版→终版 | Standard 评分 / 胜-平-负 | 特点 |
-| --- | --- | ---: | --- | --- | --- |
-| `bots/deepseek.mjs` | DeepSeek · v14 | 14 | 51.7 → 65.0（波动大） | **82.8** / 47-0-7（复跑 80.8） | 无差拍炮塔（补偿车体转动+帧内炮塔步进，冷却帧精准开火）、反弹弹道预测多向闪避、规则档自适应交战距离 |
-| `bots/codex.mjs` | Codex · v14 | 14 | 46.6 → **96.7** | **91.9** / 52-0-2 | 0.55s 含反弹敌弹轨迹推演走位、碰墙滑动/炮口偏移预判截击、贴墙脱困、动态交战距离 |
+| 模型 | 当前策略 / 最强版本 | 20 轮备份 | 每版验证 | Quick（9 局） | Standard（54 局，4 图×3 规则×单挑/混战） |
+| --- | --- | --- | --- | --- | --- |
+| Codex | `bots/codex.mjs` / `bots/versions/codex-v34.mjs` | v15–v34 | 每版 20 局（default/fast/heavy + 每版自定义参数档） | **96.7**（9 胜） | **96.3**，**54 胜 0 平 0 负**（三档、四对手、单挑/混战全 100%） |
+| DeepSeek | `bots/deepseek.mjs` / `bots/versions/deepseek-v34.mjs` | v15–v34 | 每版 30 局（4 图×4 对手×default/fast/heavy） | **77.2**（7 胜 2 负） | **85.1**，48 胜 0 平 6 负（对 hunter/sniper/flanker 100%，dodger 67%，FFA 67%） |
 
-- 正面单挑（4 标准图 × 3 规则档，12 局，双向合计）：**Codex · v14 21 胜 3 负 DeepSeek · v14**。
-- 逐轮指标与改动：[docs/AI_STRATEGY_ITERATIONS.md](docs/AI_STRATEGY_ITERATIONS.md)、[docs/iterations/deepseek.md](docs/iterations/deepseek.md)、[docs/iterations/codex.md](docs/iterations/codex.md)；原始 JSON 在 `data/iterations/`（本机，gitignore）。
-- 联赛配置：`node server.mjs --match config/ai-league.json`（DeepSeek + Codex + 4 个示例参考，共 6 车混战）。Claude Code CLI 因上游 429 rate limit 未生成策略（见 AI_STRATEGY_ITERATIONS.md 说明）。
+- 正面单挑（4 图×3 规则，12 局）：**Codex · v34 12 胜 0 负 DeepSeek · v34**（反向视角 3 胜 9 负）→ 当前最强 **Codex · v34**。
+- 第一轮记录（v14，旧游戏 1100×700）：DeepSeek · v14 Standard 82.8 / Codex · v14 91.9 → 详见 [AI_STRATEGY_ITERATIONS.md](docs/AI_STRATEGY_ITERATIONS.md) 与 [docs/iterations](docs/iterations/deepseek-round2.md)；逐轮原始 JSON 在 `data/iterations/`（本机，gitignore）。
+- **版本备份 + 开局选阵**：`bots/versions/` 保存 v14–v34 共 42 个完整源码（[说明](bots/versions/README.md)）。默认自动选阵 = 两模型冠军（v34）+ 随机 2 个旧版本；也可手动选 2~8 个版本：
+  ```bash
+  node lineup.mjs --auto            # 默认自动（写 config/lineup.active.json；可 --seed N / --old 3）
+  node lineup.mjs --manual deepseek-v34,codex-v34,codex-v28,deepseek-v29
+  node lineup.mjs --auto --start    # 选阵并启动观战服务
+  node lineup.mjs --list            # 列出所有版本与评分
+  ```
+  详见 [docs/versions-and-lineup.md](docs/versions-and-lineup.md)。
+- **对战视频**：`videos/battle-1-deepseek-v34-win.mp4`、`videos/battle-2-codex-v34-bounce-kill.mp4`、`videos/battle-3-codex-v34-bounce-kill.mp4`、`videos/battle-4-codex-v34-win.mp4`（最新两强 + 随机旧版本混合阵容，含反弹击杀；mp4 通过飞书发送，git 忽略；阵容见 [videos/README.md](videos/README.md)）。
+- 备注：Codex 跑完 v34 后触发 ChatGPT 用量上限（到 00:10 恢复），尚未给观战页加内嵌选阵面板（当前用独立 `lineup.mjs` 在开局前选阵）；Claude CLI 仍因上游 429 未参赛。
 
 ## 规则速查（默认值，可在界面调整；完整表见文档）
 
@@ -184,9 +193,12 @@ experiment.mjs          自动跑 N 局并落盘每局地图/事件/统计与汇
 simulate.mjs            无界面对局 / 调试
 server.mjs              观战服务（静态页 + SSE + 控制/设置/校验/评测接口）
 public/                 观战页（index.html / style.css / app.js，Canvas 渲染 + 控制面板）
-bots/                   策略：4 个示例 + AI 自迭代 DeepSeek/Codex（v14）+ 模板 + Python 示例 + lib/kit.mjs
+bots/                   策略：4 个示例 + AI 自迭代 DeepSeek/Codex（v34）+ 模板 + Python 示例 + lib/kit.mjs
+  └ versions/            v14–v34 全量版本备份（42 个）+ ratings.json + README
 config/default-match.json  默认比赛配置（4 个示例策略）
 config/ai-league.json   联赛配置（DeepSeek · v14 + Codex · v14 + 4 个示例参考，6 车混战）
+config/lineup.active.json  当前自动选阵结果（两冠军 + 随机 2 旧版本）
+lineup.mjs              开局选阵工具：--auto（默认）/--manual/--list/--start（独立于游戏引擎）
 data/matches/           每场对局的数据与过程明细（自动生成，git 忽略；README 说明格式）
 data/bench/             评测报告约定存放目录（README 说明用法）
 data/experiments/       100 局实验数据 run-100-before/after 与说明（git 忽略数据本体）
@@ -194,7 +206,9 @@ data/iterations/        DeepSeek/Codex 逐轮评测 JSON（本机保留，git �
 docs/BOT_API.md         策略接入文档（给其他 AI 看的唯一入口）
 docs/AI_STRATEGY_ITERATIONS.md  AI 策略自迭代汇总与正面单挑结果
 docs/experiments/       100 局实测分析 + 游戏优化（Codex）before/after 记录
-docs/iterations/        两份逐轮 NOTES（deepseek.md / codex.md）
+docs/iterations/        两轮逐轮 NOTES（deepseek(-round2).md / codex(-round2).md）
+docs/versions-and-lineup.md  版本备份与开局选阵说明
+videos/                 4 局对战视频与阵容说明（mp4 本地/飞书发送，git 忽略）
 docs/screenshot.png     观战页截图
 test/                   引擎/地图/校验器/评测/服务测试（node --test）
 ```
