@@ -2,6 +2,9 @@
 // experiment.mjs —— 自动跑 N 局（默认 100）并保存每局完整过程数据 + 地图生成指标 + 汇总分析。
 // 用法: node experiment.mjs --rounds 100 --out data/experiments/run-100-after
 // 用途: 把数据交给 Codex/人分析地图生成、默认参数、引擎行为是否有问题；改完再跑同 seed 序列对比。
+import { bankLanes } from "./bank-lanes.mjs";
+import { checkCommand } from "./validate.mjs";
+import { ARENA } from "./maps.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -51,7 +54,7 @@ function seedSequence(base, n) {
   return seeds.slice(0, n);
 }
 
-function mapMetrics(map, seed) {
+function mapMetrics(map, seed, rules) {
   const walls = map.walls;
   const v = seed === 0 ? validateMap(walls) : validateMap(walls, { generated: true });
   const { total, quadrants: quad, slantRatio } = wallCoverage(walls);
@@ -63,6 +66,7 @@ function mapMetrics(map, seed) {
     maxThick = Math.max(maxThick, w.t);
   }
   return {
+    groups: v.groups, lanes: bankLanes(walls, SPAWN_SLOTS, ARENA, rules),
     ok: v.ok, reason: v.reason ?? null, wallCount: walls.length, totalLength: r2(total, 1),
     slantRatio: r2(slantRatio, 4), quadrants: quad.map((x) => r2(x, 1)),
     minSpawnClearance: r2(minSpawn, 2), minCenterClearance: r2(minCenter, 2),
@@ -115,7 +119,7 @@ async function main() {
     for (let ri = 0; ri < args.rounds; ri++) {
       const seed = seeds[ri];
       const map = generateMap(seed);
-      const metrics = mapMetrics(map, seed);
+      const metrics = mapMetrics(map, seed, rules);
       engine.configure({ rules, walls: map.walls, mapSeed: map.seed });
       if (engine.phase === "intermission") engine.phase = "waiting";
       const roundStartedAt = new Date().toISOString();
@@ -135,9 +139,9 @@ async function main() {
         }));
         for (let i = 0; i < replies.length; i++) {
           const r = replies[i];
-          const bad = r.dead || r.timeout || r.error;
+          const bad = r.dead || r.timeout || r.error || checkCommand(r.raw).reason;
           if (bad) {
-            const e = { round: ri + 1, seed, bot: bots[i].name, tick: engine.tick, reason: r.dead ? (r.dead === true ? "process_dead" : r.dead) : r.timeout ? "timeout" : r.error };
+            const e = { round: ri + 1, seed, bot: bots[i].name, tick: engine.tick, reason: r.dead ? (r.dead === true ? "process_dead" : r.dead) : r.timeout ? "timeout" : bad };
             errors.push(e);
             throw new Error(`第 ${ri + 1} 局 seed=${seed} 策略 ${bots[i].name} 异常: ${JSON.stringify(e)}`);
           }
@@ -255,6 +259,7 @@ async function main() {
       latSamples += t.latency.samples; latSum += t.latency.avgMs * t.latency.samples; latMax = Math.max(latMax, t.latency.maxMs);
     }
     perBot[id] = {
+      aliveSecondsPerRound: r2(stats.reduce((n,x) => n+x.st.aliveSeconds,0) / rounds.length),
       name: botName[id], wins: winnerCounts[id] || 0, winRate: pct(winnerCounts[id] || 0, rounds.length),
       score: engine.stats[id].score, kills, deaths, damageDealt: dmgDealt, damageTaken: dmgTaken,
       shots, hits, hitsAfterBounce, accuracy: pct(hits, shots), bounceRate: pct(bounces, shots),
@@ -275,6 +280,7 @@ async function main() {
   const summary = {
     experimentId: id, startedAt, finishedAt: doneAt, gitHead, gitDirty, rounds: rounds.length, seedBase: args.seedBase, seeds,
     bots: engine.tanks.map((t) => ({ id: t.id, name: t.name })), rules: tuningValues(engine.rules), matchConfig: args.match,
+    arena: ARENA, protocol: { errors: errors.length },
     outcomes: {
       reasons: reasonCounts,
       winnerCounts: Object.fromEntries(Object.entries(winnerCounts).map(([k, v]) => [botName[k] || k, v])),
@@ -285,6 +291,7 @@ async function main() {
     movement: { stillSecondsTotal: r2(stillTotal, 2), stillSecondsPerRound: r2(stillTotal / rounds.length, 2) },
     perBot,
     maps: {
+      lanes: Object.fromEntries(Object.keys(maps[0].lanes).map(k => [k, sum(r => r.mapMetrics.lanes[k])])),
       valid: maps.filter((m) => m.ok).length, fallback: rounds.filter(({ record }) => record.mapSeed === 0 && record.seed !== 0).length,
       wallCount: { avg: r2(sum((r) => r.mapMetrics.wallCount) / rounds.length, 2), min: Math.min(...maps.map((m) => m.wallCount)), max: Math.max(...maps.map((m) => m.wallCount)) },
       freeRatio: { avg: r2(sum((r) => r.mapMetrics.freeRatio ?? 0) / rounds.length, 4), min: Math.min(...maps.map((m) => m.freeRatio ?? 0)), max: Math.max(...maps.map((m) => m.freeRatio ?? 0)) },

@@ -1,0 +1,9 @@
+{
+  "bots": [
+    { "module": "./bots/deepseek.mjs" },
+    { "module": "./bots/codex.mjs" },
+    { "name": "DeepSeek · 归档 v14", "module": "./bots/versions/deepseek-v14.mjs" },
+    { "name": "Codex · 归档 v14", "module": "./bots/versions/codex-v14.mjs" }
+  ],
+  "rounds": 0
+}

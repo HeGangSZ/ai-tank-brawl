@@ -3,6 +3,8 @@
 // 地图与可调参数由宿主（观战页/接口）设置，在每回合开始时生效；所有坦克共用同一套当前规则。
 import { ARENA, DEFAULT_WALLS, SPAWN_SLOTS, nearestOnSegment } from "./maps.mjs";
 
+import { circleEntry, firstSurface } from "./ballistics.mjs";
+
 export { ARENA };
 export { DEFAULT_WALLS as WALLS };
 
@@ -14,18 +16,18 @@ export const RULES = Object.freeze({
   tank: Object.freeze({
     radius: 16,
     maxHp: 100,
-    speed: 175,          // px/s，throttle=1 时的前进速度
+    speed: 95,          // px/s，throttle=1 时的前进速度
     reverseFactor: 0.65, // 倒车速度比例
-    turnSpeed: 3.2,      // rad/s，turn=1 时车体角速度
-    turretSpeed: 4.6,    // rad/s，turret=1 时炮塔相对车体角速度
-    fireCooldown: 0.55,  // s，两发子弹最小间隔（所有坦克相同）
+    turnSpeed: 1.2,      // rad/s，turn=1 时车体角速度
+    turretSpeed: 1.4,    // rad/s，turret=1 时炮塔相对车体角速度
+    fireCooldown: 1,  // s，两发子弹最小间隔（所有坦克相同）
   }),
   bullet: Object.freeze({
-    speed: 480,          // px/s
+    speed: 160,          // px/s
     radius: 4.5,
     damage: 100,         // 默认与坦克血量相同：一击必杀
-    bounces: 2,          // 最多反弹次数（撞墙/边界反弹，用完后再撞墙即消失）
-    range: 1200,         // 子弹总飞行距离上限（px），超出即消失
+    bounces: 3,          // 最多反弹次数（撞墙/边界反弹，用完后再撞墙即消失）
+    range: 1600,         // 子弹总飞行距离上限（px），超出即消失
   }),
   round: Object.freeze({
     timeLimit: 45,       // s，超时按剩余血量判胜
@@ -40,15 +42,15 @@ export const RULES = Object.freeze({
 
 // 允许宿主在界面/接口调整的参数（所有坦克共用；策略不能改）。target/prop 指向规则对象里的字段。
 const TUNABLES = {
-  speed:        { label: "移动速度", unit: "px/s",  min: 60,   max: 320, step: 5,    default: 175, target: "tank",   prop: "speed" },
-  turnSpeed:    { label: "车体转向", unit: "rad/s", min: 1,    max: 8,   step: 0.1,  default: 3.2, target: "tank",   prop: "turnSpeed" },
-  turretSpeed:  { label: "炮塔转速", unit: "rad/s", min: 1,    max: 10,  step: 0.1,  default: 4.6, target: "tank",   prop: "turretSpeed" },
-  fireCooldown: { label: "开火间隔", unit: "秒/发", min: 0.15, max: 2,   step: 0.05, default: 0.55, target: "tank",   prop: "fireCooldown" },
-  bulletSpeed:  { label: "子弹速度", unit: "px/s",  min: 240,  max: 900, step: 10,   default: 480, target: "bullet", prop: "speed" },
+  speed:        { label: "移动速度", unit: "px/s",  min: 60,   max: 320, step: 5,    default: 95, target: "tank",   prop: "speed" },
+  turnSpeed:    { label: "车体转向", unit: "rad/s", min: 1,    max: 8,   step: 0.1,  default: 1.2, target: "tank",   prop: "turnSpeed" },
+  turretSpeed:  { label: "炮塔转速", unit: "rad/s", min: 1,    max: 10,  step: 0.1,  default: 1.4, target: "tank",   prop: "turretSpeed" },
+  fireCooldown: { label: "开火间隔", unit: "秒/发", min: 0.15, max: 2,   step: 0.05, default: 1, target: "tank",   prop: "fireCooldown" },
+  bulletSpeed:  { label: "子弹速度", unit: "px/s",  min: 120,  max: 900, step: 10,   default: 160, target: "bullet", prop: "speed" },
   damage:       { label: "子弹伤害", unit: "",      min: 5,    max: 400, step: 5,    default: 100, target: "bullet", prop: "damage" },
   maxHp:        { label: "坦克血量", unit: "",      min: 40,   max: 400, step: 10,   default: 100, target: "tank",   prop: "maxHp" },
-  bounces:      { label: "反弹次数", unit: "次",    min: 0,    max: 6,   step: 1,    default: 2,   target: "bullet", prop: "bounces" },
-  range:        { label: "子弹射程", unit: "px",    min: 200,  max: 2400, step: 50,  default: 1200, target: "bullet", prop: "range" },
+  bounces:      { label: "反弹次数", unit: "次",    min: 0,    max: 6,   step: 1,    default: 3,   target: "bullet", prop: "bounces" },
+  range:        { label: "子弹射程", unit: "px",    min: 200,  max: 2400, step: 50,  default: 1600, target: "bullet", prop: "range" },
   timeLimit:    { label: "回合时限", unit: "秒",    min: 10,   max: 300, step: 5,    default: 45,  target: "round",  prop: "timeLimit" },
   intermission: { label: "连开间隔", unit: "秒",    min: 0.5,  max: 10,  step: 0.5,  default: 1.5, target: "round",  prop: "intermission" },
 };
@@ -189,15 +191,6 @@ function resolveTankAgainstWorld(t, radius, walls) {
   }
   t.x = clamp(t.x, radius, ARENA.width - radius);
   t.y = clamp(t.y, radius, ARENA.height - radius);
-}
-
-function pointInWall(x, y, pad, walls) {
-  for (const w of walls) {
-    const q = nearestOnSegment(x, y, w.x1, w.y1, w.x2, w.y2);
-    const r = pad + w.t / 2;
-    if ((x - q.x) * (x - q.x) + (y - q.y) * (y - q.y) <= r * r) return true;
-  }
-  return false;
 }
 
 export class GameEngine {
@@ -395,8 +388,12 @@ export class GameEngine {
       if (!t.alive || !t.cmd.fire || t.cooldown > 0) continue;
       t.cooldown = R.tank.fireCooldown;
       const tw = normAngle(t.angle + t.turretAngle);
-      const bx = t.x + Math.cos(tw) * (R.tank.radius + 6);
-      const by = t.y + Math.sin(tw) * (R.tank.radius + 6);
+      // 贴墙时把炮口截到首个接触面，避免从胶囊内部或场外发射。
+      const muzzle = R.tank.radius + 6;
+      const stop = firstSurface(t.x, t.y, Math.cos(tw), Math.sin(tw), muzzle, R.bullet.radius, ARENA, this.walls);
+      const offset = stop ? Math.max(0, stop.d - 1e-7) : muzzle;
+      const bx = t.x + Math.cos(tw) * offset;
+      const by = t.y + Math.sin(tw) * offset;
       const bulletId = this.nextBulletId++;
       this.bullets.push({
         id: bulletId,
@@ -411,85 +408,36 @@ export class GameEngine {
       this.events.push({ type: "shot", bulletId, bouncesUsed: 0, x: bx, y: by, angle: tw, color: t.color, ownerId: t.id });
     }
 
-    // 5) 子弹推进、反弹与碰撞（按 3px 细分步长避免穿透；撞墙/边界反弹，次数或射程用完消失）
+    // 5) 连续求最近接触。反射后用完本帧剩余路程，射程只扣实际飞行距离。
     const br = R.bullet.radius;
-    const tr = R.tank.radius;
     const aliveBullets = [];
     for (const b of this.bullets) {
       let dead = false;
-      const speed = Math.hypot(b.vx, b.vy) || 1e-9;
-      const total = speed * dt;
-      const steps = Math.max(1, Math.ceil(total / 3));
-      const stepLen = total / steps;
-      for (let s = 0; s < steps && !dead; s++) {
-        const curSpeed = Math.hypot(b.vx, b.vy) || 1e-9;
-        const advance = Math.min(stepLen, b.range - b.traveled);
-        b.x += (b.vx / curSpeed) * advance;
-        b.y += (b.vy / curSpeed) * advance;
+      const speed = Math.hypot(b.vx, b.vy);
+      let remaining = speed * dt;
+      while (!dead && remaining > 1e-9) {
+        const ux = b.vx / speed, uy = b.vy / speed;
+        const limit = Math.min(remaining, b.range - b.traveled);
+        const surface = firstSurface(b.x, b.y, ux, uy, limit, br, ARENA, this.walls);
+        let advance = surface?.d ?? limit;
+        let target = null;
+        for (const t of this.tanks) {
+          if (!t.alive || t.index === b.ownerIndex) continue;
+          const r = R.tank.radius + br;
+          const d = (t.x-b.x)**2 + (t.y-b.y)**2 <= r*r ? 0 :
+            circleEntry(b.x, b.y, ux, uy, t.x, t.y, r);
+          if (d < advance) { advance = d; target = t; }
+        }
+        b.x += ux * advance;
+        b.y += uy * advance;
         b.traveled += advance;
+        remaining -= advance;
         if (b.traveled >= b.range - 1e-9) {
           this.events.push({ type: "rangeEnd", x: b.x, y: b.y, ownerId: b.owner,
             bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft });
           dead = true;
-          break;
-        }
-
-        // 场地边界反弹
-        let hitEdge = false;
-        if (b.x < br) { b.x = br; b.vx = Math.abs(b.vx); hitEdge = true; }
-        else if (b.x > ARENA.width - br) { b.x = ARENA.width - br; b.vx = -Math.abs(b.vx); hitEdge = true; }
-        if (b.y < br) { b.y = br; b.vy = Math.abs(b.vy); hitEdge = true; }
-        else if (b.y > ARENA.height - br) { b.y = ARENA.height - br; b.vy = -Math.abs(b.vy); hitEdge = true; }
-        if (hitEdge) {
-          if (b.bouncesLeft > 0) {
-            b.bouncesLeft -= 1;
-            this.events.push({ type: "bounce", x: b.x, y: b.y, ownerId: b.owner, bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft, angle: Math.atan2(b.vy, b.vx) });
-            continue;
-          }
-          this.events.push({ type: "wallHit", x: b.x, y: b.y, ownerId: b.owner, bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft });
-          dead = true;
-          break;
-        }
-
-        // 胶囊墙体：沿最近点法线反射
-        let hitWall = null;
-        for (const w of this.walls) {
-          const q = nearestOnSegment(b.x, b.y, w.x1, w.y1, w.x2, w.y2);
-          let dx = b.x - q.x;
-          let dy = b.y - q.y;
-          let d = Math.hypot(dx, dy);
-          const minD = br + w.t / 2;
-          if (d > minD) continue;
-          if (d < 1e-9) {
-            const ex = w.x2 - w.x1;
-            const ey = w.y2 - w.y1;
-            const el = Math.hypot(ex, ey) || 1;
-            dx = -ey / el; dy = ex / el; d = 1;
-          }
-          hitWall = { q, nx: dx / d, ny: dy / d, minD };
-          break;
-        }
-        if (hitWall) {
-          if (b.bouncesLeft > 0) {
-            const push = hitWall.minD + 0.05;
-            b.x = hitWall.q.x + hitWall.nx * push;
-            b.y = hitWall.q.y + hitWall.ny * push;
-            const dot = b.vx * hitWall.nx + b.vy * hitWall.ny;
-            b.vx -= 2 * dot * hitWall.nx;
-            b.vy -= 2 * dot * hitWall.ny;
-            b.bouncesLeft -= 1;
-            this.events.push({ type: "bounce", x: b.x, y: b.y, ownerId: b.owner, bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft, angle: Math.atan2(b.vy, b.vx) });
-            continue;
-          }
-          this.events.push({ type: "wallHit", x: b.x, y: b.y, ownerId: b.owner, bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft });
-          dead = true;
-          break;
-        }
-        for (const t of this.tanks) {
-          if (!t.alive || t.index === b.ownerIndex) continue;
-          const dx = t.x - b.x;
-          const dy = t.y - b.y;
-          if (dx * dx + dy * dy > (tr + br) * (tr + br)) continue;
+        } else if (target) {
+          const t = target;
           const dmg = Math.min(t.hp, R.bullet.damage);
           t.hp = Math.max(0, t.hp - dmg);
           const shooter = this.stats[b.owner];
@@ -510,7 +458,20 @@ export class GameEngine {
             this.events.push({ type: "kill", x: t.x, y: t.y, targetId: t.id, shooterId: b.owner, bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft, color: t.color });
           }
           dead = true;
-          break;
+        } else if (surface) {
+          const { nx, ny } = surface;
+          if (b.bouncesLeft > 0) {
+            const dot = b.vx * nx + b.vy * ny;
+            b.vx -= 2 * dot * nx;
+            b.vy -= 2 * dot * ny;
+            b.bouncesLeft--;
+            this.events.push({ type: "bounce", x: b.x, y: b.y, ownerId: b.owner, bulletId: b.id,
+              bouncesUsed: R.bullet.bounces - b.bouncesLeft, angle: Math.atan2(b.vy, b.vx) });
+          } else {
+            this.events.push({ type: "wallHit", x: b.x, y: b.y, ownerId: b.owner,
+              bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft });
+            dead = true;
+          }
         }
       }
       if (!dead) aliveBullets.push(b);

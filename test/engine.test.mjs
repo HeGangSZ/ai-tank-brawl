@@ -18,8 +18,8 @@ test("规则常量被冻结，策略无法通过接口改写", () => {
   assert.ok(Object.isFrozen(RULES.round));
   assert.ok(Object.isFrozen(WALLS));
   assert.ok(Object.isFrozen(WALLS[0]));
-  assert.equal(RULES.tank.fireCooldown, 0.55);
-  assert.equal(RULES.tank.speed, 175);
+  assert.equal(RULES.tank.fireCooldown, 1);
+  assert.equal(RULES.tank.speed, 95);
   assert.equal(RULES.bullet.damage, 100);
   assert.equal(RULES.bullet.damage, RULES.tank.maxHp); // 默认一击必杀
   assert.throws(() => { RULES.tank.speed = 999; }, TypeError);
@@ -52,14 +52,16 @@ test("射速对所有坦克一致，只由宿主冷却决定", () => {
     e.step(DT, [{ throttle: 0, turn: 0, turret: 0, fire: true, fireCooldown: 0, cooldown: -100 }, idle]);
     shots += e.events.filter((ev) => ev.type === "shot" && ev.ownerId === "b0").length;
   }
-  assert.equal(shots, 4); // 2 秒内最多 4 发：t = 0, 0.55, 1.10, 1.65
+  assert.equal(shots, 2); // 0、1 秒各一发
 });
 
 test("命中、伤害、击杀与计分走宿主规则", () => {
   // 用 20 伤害（5 发击毁）验证逐步扣血；默认一击必杀见下一个测试
   const e = new GameEngine({ bots: makeBots(3), rules: makeRules({ damage: 20 }) }); // 出生点：左上、右上、下中
-  // 右上(980,120) 到 下中(550,610) 的连线没有墙；左上两条线都被墙挡住，不适合做夹具
+  // 使用场地上沿的无遮挡射线，独立于风车布局。
   const hpLog = [];
+  Object.assign(e.tanks[1], {x:400,y:40,angle:0});
+  Object.assign(e.tanks[2], {x:800,y:40});
   let guard = 0;
   while (e.tanks[2].alive && guard++ < 1200) {
     const a = e.tanks[1];
@@ -88,6 +90,8 @@ test("默认参数：子弹伤害等于血量，一击必杀", () => {
   assert.equal(RULES.bullet.damage, 100);
   assert.equal(RULES.tank.maxHp, 100);
   const e = new GameEngine({ bots: makeBots(3) });
+  Object.assign(e.tanks[1], {x:400,y:40,angle:0});
+  Object.assign(e.tanks[2], {x:800,y:40});
   let guard = 0;
   while (e.tanks[2].alive && guard++ < 600) {
     const a = e.tanks[1];
@@ -226,10 +230,10 @@ test("可调参数：裁剪/步进/缺省，改后只影响下一回合且所有
   assert.equal(r.bullet.damage, 35); // 33 按 step 5 取整
   assert.equal(r.tank.maxHp, 240);
   assert.equal(r.bullet.speed, 600);
-  assert.equal(r.tank.turnSpeed, 3.2); // 非法值回退默认
+  assert.equal(r.tank.turnSpeed, 1.2); // 非法值回退默认
   assert.equal(tuningValues(r).speed, 320);
   r.tank.speed = 1;
-  assert.equal(RULES.tank.speed, 175); // 默认常量不受影响
+  assert.equal(RULES.tank.speed, 95); // 默认常量不受影响
 
   const e = new GameEngine({ bots: makeBots(2), autoStart: false });
   e.configure({ rules: makeRules({ speed: 300, fireCooldown: 0.2, damage: 35, maxHp: 240 }), walls: generateMap(12345).walls, mapSeed: 12345 });
@@ -257,9 +261,9 @@ test("可调参数：裁剪/步进/缺省，改后只影响下一回合且所有
     fast2.step(DT, [{ throttle: 0, turn: 0, turret: 0, fire: true }, idle]);
     fastShots += fast2.events.filter((ev) => ev.type === "shot" && ev.ownerId === "b0").length;
   }
-  const df = Math.hypot(fast.tanks[0].x - 120, fast.tanks[0].y - 120);
-  const db = Math.hypot(base.tanks[0].x - 120, base.tanks[0].y - 120);
-  assert.ok(Math.abs(df / db - 300 / 175) < 0.02);
+  const df = Math.hypot(fast.tanks[0].x - 140, fast.tanks[0].y - 140);
+  const db = Math.hypot(base.tanks[0].x - 140, base.tanks[0].y - 140);
+  assert.ok(Math.abs(df / db - 300 / 95) < 0.02);
   assert.equal(fastShots, 10); // 2 秒 / 0.2 秒间隔
   // 同一对局里所有坦克读到同一套规则
   assert.equal(fast.observationFor(0).rules.tank.speed, fast.observationFor(1).rules.tank.speed);
@@ -278,8 +282,8 @@ test("动态地图：用生成地图跑对抗，坦克不穿墙且不会卡死�
   for (let i = 0; i < 600; i++) {
     e.step(DT, cmds);
     for (const t of e.tanks) {
-      assert.ok(t.x >= 16 - 1e-6 && t.x <= 1084 + 1e-6);
-      assert.ok(t.y >= 16 - 1e-6 && t.y <= 684 + 1e-6);
+      assert.ok(t.x >= 16 - 1e-6 && t.x <= RULES.width - 16 + 1e-6);
+      assert.ok(t.y >= 16 - 1e-6 && t.y <= RULES.height - 16 + 1e-6);
       for (const w of map.walls) {
         assert.ok(distPointSegment(t.x, t.y, w) - w.t / 2 >= 16 - 1e-3);
       }
@@ -339,15 +343,15 @@ test("超时只比较本回合命中，45 秒及 1.5 秒间隔精确到帧", () 
   assert.equal(e.lastRoundEnd.winnerId,"b1");
 });
 
-test("重合车体和贴边挤压能分离，冷却 0.55 秒正好 33 帧", () => {
+test("重合车体和贴边挤压能分离，冷却 1 秒正好 60 帧", () => {
   const e = new GameEngine({bots:makeBots(2), rules: makeRules({ bounces: 0 })}); // 关掉反弹，避免子弹折返误伤影响冷却计数
   for (const t of e.tanks) Object.assign(t,{x:16,y:250,angle:Math.PI});
   const shots = [];
-  for (let i=0;i<67;i++) {
+  for (let i=0;i<121;i++) {
     e.step(DT,[{fire:true},idle]);
     if (e.events.some(v=>v.type==="shot")) shots.push(i);
   }
-  assert.deepEqual(shots,[0,33,66]);
+  assert.deepEqual(shots,[0,60,120]);
   assert.ok(e.tanks[1].x-e.tanks[0].x >= 31.999);
 });
 
@@ -429,16 +433,16 @@ test("手动结束回合与可调回合时限", () => {
 });
 
 test("参数表包含反弹次数、子弹射程与回合时限", () => {
-  assert.equal(TUNING.bounces.default, 2);
-  assert.equal(TUNING.range.default, 1200);
+  assert.equal(TUNING.bounces.default, 3);
+  assert.equal(TUNING.range.default, 1600);
   assert.equal(TUNING.timeLimit.default, 45);
   const r = makeRules({ bounces: 99, range: 50, timeLimit: 1000 });
   assert.equal(r.bullet.bounces, 6);
   assert.equal(r.bullet.range, 200);
   assert.equal(r.round.timeLimit, 300);
   const d = makeRules();
-  assert.equal(d.bullet.bounces, 2);
-  assert.equal(d.bullet.range, 1200);
+  assert.equal(d.bullet.bounces, 3);
+  assert.equal(d.bullet.range, 1600);
   assert.equal(d.round.timeLimit, 45);
   assert.equal("life" in d.bullet, false);
 });

@@ -16,7 +16,7 @@ test("日志计入自然结算帧，手动结束不重复计时，重开不污�
   game.phase = "waiting";
   game.startRound();
   Object.assign(game.tanks[0], { x:100, y:350, angle:0 });
-  Object.assign(game.tanks[1], { x:150, y:350, angle:Math.PI });
+  Object.assign(game.tanks[1], { x:140, y:350, angle:Math.PI });
   log.beginRound(game);
   game.step(1/60, [{fire:true},{fire:true}]);
   log.ingest(game);

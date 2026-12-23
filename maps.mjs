@@ -1,32 +1,27 @@
 // maps.mjs —— 场地、出生点、默认地图与随机不对称地图生成。
 // 墙体是一组"圆头线段"：{ x1, y1, x2, y2, t }，t 为粗细（胶囊直径）。
 // 只有宿主使用生成器；策略只能通过 obs.walls / snapshot.walls 读到当前地图。
-export const ARENA = Object.freeze({ width: 1100, height: 700 });
+export const ARENA = Object.freeze({ width: 1400, height: 900 });
 export const CX = ARENA.width / 2;
 export const CY = ARENA.height / 2;
 
 // 8 个出生位（顺时针，从左上角开始）；N 个机器人均匀取点，每回合轮换。
 export const SPAWN_SLOTS = Object.freeze([
-  { x: 120, y: 120, angle: Math.atan2(230, 430) },
-  { x: 550, y: 90, angle: Math.PI / 2 },
-  { x: 980, y: 120, angle: Math.atan2(230, -430) },
-  { x: 1010, y: 350, angle: Math.PI },
-  { x: 980, y: 580, angle: Math.atan2(-230, -430) },
-  { x: 550, y: 610, angle: -Math.PI / 2 },
-  { x: 120, y: 580, angle: Math.atan2(-230, 430) },
-  { x: 90, y: 350, angle: 0 },
-].map(Object.freeze));
+  [140, 140], [CX, 100], [1260, 140], [1300, CY],
+  [1260, 760], [CX, 800], [140, 760], [100, CY],
+].map(([x, y]) => Object.freeze({ x, y, angle: Math.atan2(CY - y, CX - x) })));
 
-// 绕场地中心顺时针旋转 90°：x' = 900 - y，y' = x - 200
+// 绕场地中心顺时针旋转 90°
 export function rotatePoint(x, y) {
   return { x: CX + CY - y, y: x - CX + CY };
 }
 
-// 默认地图（seed 0）：四重旋转对称的风车阵（旧矩形墙的胶囊中心线版本）。
+// 默认地图（seed 0）：中心对称的风车阵（中央风车与两翼折角）。
 const BASE_SEGMENTS = [
-  { x1: 278, y1: 138, x2: 278, y2: 258, t: 16 },
-  { x1: 438, y1: 270, x2: 538, y2: 270, t: 16 },
-  { x1: 278, y1: 438, x2: 362, y2: 438, t: 16 },
+  { x1: 360, y1: 220, x2: 360, y2: 350, t: 22 },
+  { x1: 360, y1: 220, x2: 450, y2: 185, t: 22 },
+  { x1: 550, y1: 350, x2: 685, y2: 350, t: 22 },
+  { x1: 360, y1: 560, x2: 475, y2: 560, t: 22 },
 ];
 
 export const DEFAULT_WALLS = (() => {
@@ -39,6 +34,11 @@ export const DEFAULT_WALLS = (() => {
       a = rotatePoint(a.x, a.y);
       b = rotatePoint(b.x, b.y);
     }
+  }
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    const x1 = CX + sx * 485, y1 = CY + sy * 175;
+    out.push(Object.freeze({ x1, y1, x2: x1 - sx * 35, y2: y1 - sy * 110, t: 22 }),
+      Object.freeze({ x1, y1, x2: x1 + sx * 60, y2: y1 + sy * 38, t: 22 }));
   }
   return Object.freeze(out);
 })();
@@ -133,6 +133,11 @@ function geometryError(walls, spawnClearance, start = 0) {
     }
     for (let j = 0; j < i; j++) {
       const b = walls[j];
+      const gap = r + b.t / 2 + GAP;
+      if (Math.max(a.x1,a.x2) + gap <= Math.min(b.x1,b.x2) ||
+          Math.max(b.x1,b.x2) + gap <= Math.min(a.x1,a.x2) ||
+          Math.max(a.y1,a.y2) + gap <= Math.min(b.y1,b.y2) ||
+          Math.max(b.y1,b.y2) + gap <= Math.min(a.y1,a.y2)) continue;
       const shared = endpointsShared(a, b);
       if (shared.length > 1) return "重复墙体";
       if (shared.length) {
@@ -229,7 +234,7 @@ export function validateMap(walls, { generated = false } = {}) {
     if (walls.length > 44) return { ok: false, reason: "墙体数量异常" };
     // 墙体要分布到四个象限（不能都聚在中间/一侧），并保留足够多的斜向面给子弹反弹
     const { quadrants: quad, slantRatio } = wallCoverage(walls);
-    if (Math.min(...quad) < 90) return { ok: false, reason: "墙体分布不均（有象限过空）" };
+    if (Math.min(...quad) < 300) return { ok: false, reason: "墙体分布不均（有象限过空）" };
     if (slantRatio < 0.35) return { ok: false, reason: "斜向反弹面不足" };
   }
   // 由共享端点标识独立掩体。通向中心的直线上允许有遮挡，但避免多层连续拦截。
@@ -269,6 +274,7 @@ export function validateMap(walls, { generated = false } = {}) {
   if (result.ok && (result.freeRatio < 0.76 || (generated && result.freeRatio > 0.93))) {
     return { ok: false, reason: "可通行面积比例不合适" };
   }
+  if (result.ok) result.groups = new Set(groups).size;
   return result;
 }
 
@@ -288,7 +294,7 @@ const rand = (rng, a, b) => a + rng() * (b - a);
 const round1 = (v) => Math.round(v * 10) / 10;
 
 function pickThickness(rng) {
-  return [14, 16, 18, 22][Math.floor(rng() * 4)];
+  return [18, 20, 22, 24][Math.floor(rng() * 4)];
 }
 
 // 生成一个局部结构（返回 [{x1,y1,x2,y2}]，以包围盒中心为原点），再整体旋转和平移
@@ -371,10 +377,33 @@ function randomStructure(rng) {
 }
 
 // 不对称随机图：每次尝试把一个结构放到随机位置（不复制旋转副本），冲突就重抽这个结构。
-function placeGroup(walls, rng, blocked) {
+// 把长反射面放在相邻出生位内侧。法线平分两条射线，短臂朝背面伸展。
+function mirrorGroup(rng, i, t) {
+  const a = SPAWN_SLOTS[i], b = SPAWN_SLOTS[(i + 1) % 8];
+  const vertical = Math.abs(a.y - b.y) > Math.abs(a.x - b.x);
+  const inset = rand(rng, 93, vertical ? 128 : 180), shift = rand(rng, -42, 42);
+  const x = (a.x + b.x) / 2 + (vertical ? Math.sign(CX - a.x) * inset : shift);
+  const y = (a.y + b.y) / 2 + (vertical ? shift : Math.sign(CY - a.y) * inset);
+  const da = Math.hypot(a.x-x,a.y-y), db = Math.hypot(b.x-x,b.y-y);
+  const angle = Math.atan2((a.y-y)/da + (b.y-y)/db, (a.x-x)/da + (b.x-x)/db);
+  const nx = Math.cos(angle), ny = Math.sin(angle);
+  const point = (u,v) => [round1(x - ny*u - nx*v), round1(y + nx*u - ny*v)];
+  const half = rand(rng, 74, vertical ? 95 : 130) * (rng() < 0.5 ? 1 : -1);
+  const [x1,y1] = point(-half,0), [x2,y2] = point(half,0);
+  const [x3,y3] = point(half*1.25,rand(rng,58,90));
+  return [{x1,y1,x2,y2,t}, {x1:x2,y1:y2,x2:x3,y2:y3,t}];
+}
+
+function placeGroup(walls, rng, blocked, mirror) {
   const start = walls.length;
   const t = pickThickness(rng);
-  const scale = rand(rng, 0.68, 1);
+  if (mirror !== undefined) walls.push(...mirrorGroup(rng, mirror, t));
+  else addRandomGroup(walls, rng, t);
+  return acceptGroup(walls, start, t, blocked);
+}
+
+function addRandomGroup(walls, rng, t) {
+  const scale = rand(rng, walls.length < 23 ? 1.10 : 0.85, 1.36);
   const segs = randomStructure(rng).map((s) => ({ x1: s.x1 * scale, y1: s.y1 * scale, x2: s.x2 * scale, y2: s.y2 * scale }));
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const s of segs) {
@@ -392,7 +421,10 @@ function placeGroup(walls, rng, blocked) {
   for (const s of segs) {
     walls.push({ x1: round1(s.x1 + ox), y1: round1(s.y1 + oy), x2: round1(s.x2 + ox), y2: round1(s.y2 + oy), t });
   }
-  if (geometryError(walls, 80, start)) {
+}
+
+function acceptGroup(walls, start, t, blocked) {
+  if (walls.length === start || geometryError(walls, 80, start)) {
     walls.length = start;
     return false;
   }
@@ -413,21 +445,24 @@ function placeGroup(walls, rng, blocked) {
 
 const spawnLines = SPAWN_SLOTS.map(s => ({ x1:s.x, y1:s.y, x2:CX, y2:CY }));
 
-export const MAX_GENERATED_FREE = 0.90;
+export const MAX_GENERATED_FREE = 0.825;
 
 export function generateMap(seed) {
   const s = Number(seed) >>> 0;
   if (!s) return { seed: 0, walls: DEFAULT_WALLS };
   const rng = mulberry32(s);
-  for (let attempt = 0; attempt < 80; attempt++) {
+  for (let attempt = 0; attempt < 480; attempt++) {
     const walls = [];
-    const targetGroups = 7 + Math.floor(rng() * 3);
+    const targetGroups = 15 + Math.floor(rng() * 2);
     const blocked = { mask: 0 };
     let groups = 0;
-    for (let i = 0; i < 120 && groups < targetGroups; i++) {
+    for (const index of [2, 3, 6, 7, rng() < 0.5 ? 0 : 1, rng() < 0.5 ? 4 : 5]) {
+      if (placeGroup(walls, rng, blocked, index)) groups++;
+    }
+    for (let i = 0; i < 520 && groups < targetGroups; i++) {
       if (placeGroup(walls, rng, blocked)) groups++;
     }
-    if (groups < 7) continue;
+    if (groups < 12 || walls.length < 28) continue;
     const quality = validateMap(walls, { generated: true });
     if (quality.ok && quality.freeRatio <= MAX_GENERATED_FREE) {
       return { seed: s, walls: Object.freeze(walls.map(Object.freeze)) };

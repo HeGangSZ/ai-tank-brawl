@@ -1,5 +1,4 @@
-const W = 1100;
-const H = 700;
+let W = 1400, H = 900;
 const TAU = Math.PI * 2;
 
 const canvas = document.getElementById("arena");
@@ -90,6 +89,8 @@ function seedLabel(seed) {
 let state = null;
 const tankVis = new Map();
 const bulletVis = new Map();
+const flightPaths = new Map();
+let bankHits = [];
 const fx = [];
 let banner = null;
 let lastRoundEnd = null;
@@ -235,8 +236,8 @@ function renderHeader() {
   const tm = formatTime(state.roundTime || 0);
   if (tm !== lastTimerText) { timerEl.textContent = tm; lastTimerText = tm; }
   const rl = state.phase === "idle"
-    ? `11×7 · 待开始 · 地图 ${seedLabel(state.mapSeed)}`
-    : `11×7 · ROUND #${state.round} · 地图 ${seedLabel(state.mapSeed)}`;
+    ? `${W / 100}×${H / 100} · 待开始 · 地图 ${seedLabel(state.mapSeed)}`
+    : `${W / 100}×${H / 100} · ROUND #${state.round} · 地图 ${seedLabel(state.mapSeed)}`;
   if (rl !== lastRoundText) { roundLabelEl.textContent = rl; lastRoundText = rl; }
   updateChips();
 }
@@ -435,6 +436,11 @@ function ingest(s) {
   const now = performance.now();
   const prev = state;
   state = s;
+  if (s.arena && (s.arena.width !== W || s.arena.height !== H)) {
+    W = s.arena.width;
+    H = s.arena.height;
+    fit();
+  }
   const repeated = prev && prev.tick === s.tick && prev.round === s.round && prev.phase === s.phase;
   const events = !repeated && Array.isArray(s.events) ? s.events : [];
   const roundJustStarted = events.some((e) => e.type === "roundStart");
@@ -455,6 +461,8 @@ function ingest(s) {
   if (roundJustStarted) {
     fx.length = 0;
     bulletVis.clear();
+    flightPaths.clear();
+    bankHits = [];
     lastRoundEnd = null;
   }
   for (const b of s.bullets) {
@@ -472,6 +480,13 @@ function ingest(s) {
 
   const colorOf = (id) => (s.tanks.find((t) => t.id === id) || {}).color || "#f59e0b";
   for (const ev of events) {
+    // 只回放收到的真实事件。断线漏掉折点时跳过，避免画出穿墙假轨迹。
+    if (ev.type === "shot") flightPaths.set(ev.bulletId, [ev]);
+    if (ev.type === "bounce") flightPaths.get(ev.bulletId)?.push(ev);
+    if (ev.type === "hit" && ev.bouncesUsed > 0) {
+      const path = flightPaths.get(ev.bulletId);
+      if (path?.length === ev.bouncesUsed + 1) bankHits.push({points:[...path,ev], until:now+1150});
+    }
     if (ev.type === "shot") handleEvent(ev, ev.color || colorOf(ev.ownerId));
     else if (ev.type === "hit") handleEvent(ev, colorOf(ev.targetId));
     else if (ev.type === "kill") handleEvent(ev, ev.color || colorOf(ev.targetId));
@@ -481,6 +496,7 @@ function ingest(s) {
     else if (ev.type === "roundEnd") lastRoundEnd = ev;
     else if (ev.type === "matchEnd") lastMatchEnd = ev;
   }
+  for (const id of flightPaths.keys()) if (!bulletVis.has(id)) flightPaths.delete(id);
   if (s.phase === "playing" && prev && prev.phase !== "playing") lastRoundEnd = null;
   if (s.phase === "playing") lastMatchEnd = null;
 
@@ -684,6 +700,25 @@ function draw(now) {
   rr(ctx, 2, 2, W - 4, H - 4, 16);
   ctx.stroke();
 
+  bankHits = bankHits.filter(hit => hit.until > now);
+  for (const {points, until} of bankHits) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(0.9, (until-now)/800);
+    ctx.strokeStyle = "#ea680c";
+    ctx.lineWidth = 3;
+    ctx.setLineDash([9, 6]);
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (const p of points.slice(1)) ctx.lineTo(p.x,p.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for (const p of points.slice(1,-1)) {
+      ctx.beginPath();
+      ctx.arc(p.x,p.y,8,0,TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   for (const [, v] of bulletVis) drawBullet(v);
   for (const t of state.tanks) {
     if (!t.alive) continue;
