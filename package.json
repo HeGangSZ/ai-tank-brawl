@@ -1,0 +1,13 @@
+{
+  "name": "ai-tank-arena",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AI 坦克激荡：固定规则、进程隔离策略接口、可校验的多人坦克对战框架",
+  "scripts": {
+    "start": "node server.mjs",
+    "simulate": "node simulate.mjs",
+    "validate": "node validate.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

@@ -1,0 +1,288 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { GameEngine, RULES, WALLS, sanitizeCommand, normAngle, makeRules, tuningValues, TUNING } from "../engine.mjs";
+import { generateMap, distPointSegment } from "../maps.mjs";
+
+const DT = 1 / RULES.tickRate;
+const idle = { throttle: 0, turn: 0, turret: 0, fire: false };
+
+function makeBots(n) {
+  const colors = ["#f59e0b", "#8b5cf6", "#0ea5e9", "#10b981", "#ef4444", "#ec4899", "#eab308", "#64748b"];
+  return Array.from({ length: n }, (_, i) => ({ id: "b" + i, name: "B" + i, color: colors[i] }));
+}
+
+test("规则常量被冻结，策略无法通过接口改写", () => {
+  assert.ok(Object.isFrozen(RULES));
+  assert.ok(Object.isFrozen(RULES.tank));
+  assert.ok(Object.isFrozen(RULES.bullet));
+  assert.ok(Object.isFrozen(RULES.round));
+  assert.ok(Object.isFrozen(WALLS));
+  assert.ok(Object.isFrozen(WALLS[0]));
+  assert.equal(RULES.tank.fireCooldown, 0.55);
+  assert.equal(RULES.tank.speed, 175);
+  assert.equal(RULES.bullet.damage, 100);
+  assert.equal(RULES.bullet.damage, RULES.tank.maxHp); // 默认一击必杀
+  assert.throws(() => { RULES.tank.speed = 999; }, TypeError);
+  assert.throws(() => { WALLS[0].x1 = 0; }, TypeError);
+  const cmd = sanitizeCommand({ throttle: 50, turn: -50, turret: 50, fire: true, speed: 9999, fireRate: 100 });
+  assert.deepEqual(cmd, { throttle: 1, turn: -1, turret: 1, fire: true });
+  assert.deepEqual(sanitizeCommand({ throttle: "1", turn: NaN, turret: Infinity, fire: 1 }), { throttle: 0, turn: 0, turret: 0, fire: false });
+  assert.deepEqual(sanitizeCommand(null), { throttle: 0, turn: 0, turret: 0, fire: false });
+  assert.deepEqual(sanitizeCommand([1, 2, 3]), { throttle: 0, turn: 0, turret: 0, fire: false });
+});
+
+test("越界与额外字段不改变速度、血量或其它规则", () => {
+  const a = new GameEngine({ bots: makeBots(2) });
+  const b = new GameEngine({ bots: makeBots(2) });
+  for (let i = 0; i < 30; i++) {
+    a.step(DT, [{ throttle: 1, turn: 0, turret: 0, fire: false }, idle]);
+    b.step(DT, [{ throttle: 999, turn: 0, turret: 0, fire: false, speed: 9999, fireCooldown: 0, fireRate: 999, hp: 1e9 }, idle]);
+  }
+  assert.ok(Math.abs(a.tanks[0].x - b.tanks[0].x) < 1e-9);
+  assert.ok(Math.abs(a.tanks[0].y - b.tanks[0].y) < 1e-9);
+  assert.ok(Math.abs(a.tanks[0].angle - b.tanks[0].angle) < 1e-9);
+  assert.equal(a.tanks[0].hp, 100);
+  assert.equal(b.tanks[0].hp, 100);
+});
+
+test("射速对所有坦克一致，只由宿主冷却决定", () => {
+  const e = new GameEngine({ bots: makeBots(2) });
+  let shots = 0;
+  for (let i = 0; i < 120; i++) {
+    e.step(DT, [{ throttle: 0, turn: 0, turret: 0, fire: true, fireCooldown: 0, cooldown: -100 }, idle]);
+    shots += e.events.filter((ev) => ev.type === "shot" && ev.ownerId === "b0").length;
+  }
+  assert.equal(shots, 4); // 2 秒内最多 4 发：t = 0, 0.55, 1.10, 1.65
+});
+
+test("命中、伤害、击杀与计分走宿主规则", () => {
+  // 用 20 伤害（5 发击毁）验证逐步扣血；默认一击必杀见下一个测试
+  const e = new GameEngine({ bots: makeBots(3), rules: makeRules({ damage: 20 }) }); // 出生点：左上、右上、下中
+  // 右上(980,120) 到 下中(550,610) 的连线没有墙；左上两条线都被墙挡住，不适合做夹具
+  const hpLog = [];
+  let guard = 0;
+  while (e.tanks[2].alive && guard++ < 1200) {
+    const a = e.tanks[1];
+    const b = e.tanks[2];
+    const want = Math.atan2(b.y - a.y, b.x - a.x);
+    const err = normAngle(want - (a.angle + a.turretAngle));
+    e.step(DT, [
+      idle,
+      { throttle: 0, turn: 0, turret: Math.max(-1, Math.min(1, err * 5)), fire: Math.abs(err) < 0.02 },
+      idle,
+    ]);
+    const hp = e.tanks[2].hp;
+    if (hp !== (hpLog.length ? hpLog[hpLog.length - 1] : 100)) hpLog.push(hp);
+  }
+  assert.equal(e.tanks[2].alive, false);
+  assert.deepEqual(hpLog, [80, 60, 40, 20, 0]);
+  assert.equal(e.stats.b1.hits, 5);
+  assert.equal(e.stats.b1.damage, 100);
+  assert.equal(e.stats.b1.kills, 1);
+  assert.equal(e.stats.b1.score, 100); // 5 次命中 ×10 + 击毁 50（b0 还活着，回合未结束）
+  assert.equal(e.stats.b2.deaths, 1);
+  assert.equal(e.phase, "playing");
+});
+
+test("默认参数：子弹伤害等于血量，一击必杀", () => {
+  assert.equal(RULES.bullet.damage, 100);
+  assert.equal(RULES.tank.maxHp, 100);
+  const e = new GameEngine({ bots: makeBots(3) });
+  let guard = 0;
+  while (e.tanks[2].alive && guard++ < 600) {
+    const a = e.tanks[1];
+    const b = e.tanks[2];
+    const want = Math.atan2(b.y - a.y, b.x - a.x);
+    const err = normAngle(want - (a.angle + a.turretAngle));
+    e.step(DT, [
+      idle,
+      { throttle: 0, turn: 0, turret: Math.max(-1, Math.min(1, err * 5)), fire: Math.abs(err) < 0.02 },
+      idle,
+    ]);
+  }
+  assert.equal(e.tanks[2].alive, false);
+  assert.equal(e.stats.b1.hits, 1);
+  assert.equal(e.stats.b1.damage, 100);
+  assert.equal(e.stats.b1.kills, 1);
+  assert.equal(e.stats.b1.score, RULES.score.hit + RULES.score.kill); // 命中 10 + 击毁 50
+  assert.equal(e.stats.b2.deaths, 1);
+  assert.equal(e.phase, "playing");
+});
+
+test("回合超时结算、胜者奖励、回合上限与等待/手动开下一回合", () => {
+  const e = new GameEngine({ bots: makeBots(3), roundLimit: 1 });
+  e.roundTime = RULES.round.timeLimit - DT / 2;
+  e.step(DT, [idle, idle, idle]);
+  const end = e.events.find((ev) => ev.type === "roundEnd");
+  assert.ok(end);
+  assert.equal(end.reason, "timeout");
+  assert.equal(end.winnerId, "b0"); // 血量相同按编号
+  assert.equal(e.stats.b0.score, RULES.score.survive);
+  assert.equal(e.phase, "finished");
+  assert.ok(e.events.some((ev) => ev.type === "matchEnd"));
+  e.step(DT, []);
+  assert.equal(e.phase, "finished");
+
+  const e2 = new GameEngine({ bots: makeBots(2), roundLimit: 3 });
+  e2.roundTime = RULES.round.timeLimit - DT / 2;
+  e2.step(DT, [idle, idle]);
+  assert.equal(e2.phase, "intermission");
+  assert.equal(e2.lastRoundEnd.reason, "timeout");
+  const endSnapshot = e2.snapshot();
+  assert.equal(endSnapshot.lastRoundEnd.winnerId, "b0");
+  for (let i = 0; i < Math.ceil(RULES.round.intermission * RULES.tickRate) + 2; i++) e2.step(DT, []);
+  assert.equal(e2.round, 1);
+  assert.equal(e2.phase, "waiting");
+  e2.step(DT, [idle, idle]); // waiting 不自动开始
+  assert.equal(e2.round, 1);
+  assert.equal(e2.startRound(), true);
+  assert.equal(e2.round, 2);
+  assert.equal(e2.phase, "playing");
+  assert.equal(e2.tanks[0].hp, 100);
+  assert.equal(e2.tanks[0].cooldown, 0);
+
+  const idleEngine = new GameEngine({ bots: makeBots(2), autoStart: false });
+  assert.equal(idleEngine.phase, "idle");
+  assert.equal(idleEngine.round, 0);
+  const beforeX = idleEngine.tanks[0].x;
+  idleEngine.step(DT, [{ throttle: 1, turn: 0, turret: 0, fire: true }, idle]);
+  assert.equal(idleEngine.tanks[0].x, beforeX); // 未开始不推进
+  assert.equal(idleEngine.startRound(), true);
+  assert.equal(idleEngine.round, 1);
+  assert.equal(idleEngine.phase, "playing");
+});
+
+test("坦克始终不会穿墙或越界", () => {
+  const e = new GameEngine({ bots: makeBots(4) });
+  const cmds = [
+    { throttle: 1, turn: 0.15, turret: 0.3, fire: true },
+    { throttle: 1, turn: -0.4, turret: -0.2, fire: true },
+    { throttle: 1, turn: 0.7, turret: 0.5, fire: true },
+    { throttle: -1, turn: 0.2, turret: 0.1, fire: true },
+  ];
+  for (let i = 0; i < 900; i++) {
+    e.step(DT, cmds);
+    for (const t of e.tanks) {
+      assert.ok(t.x >= RULES.tank.radius - 1e-6 && t.x <= RULES.width - RULES.tank.radius + 1e-6);
+      assert.ok(t.y >= RULES.tank.radius - 1e-6 && t.y <= RULES.height - RULES.tank.radius + 1e-6);
+      for (const w of WALLS) {
+        const clearance = distPointSegment(t.x, t.y, w) - w.t / 2;
+        assert.ok(clearance >= RULES.tank.radius - 1e-3, `tank ${t.id} overlaps wall at tick ${i}: ${clearance}`);
+      }
+    }
+  }
+});
+
+test("策略观测只含公开快照，改动观测不影响引擎", () => {
+  const e = new GameEngine({ bots: makeBots(2) });
+  const before = JSON.stringify(e.snapshot().tanks);
+  const obs = e.observationFor(0);
+  assert.deepEqual(
+    Object.keys(obs).sort(),
+    ["aliveCount", "arena", "bullets", "dt", "enemies", "mapSeed", "me", "phase", "round", "roundTime", "rules", "scores", "tick", "time", "timeLeft", "walls"].sort()
+  );
+  assert.equal(obs.enemies.length, 1);
+  assert.equal("cooldown" in obs.enemies[0], false); // 不暴露对手内部冷却
+  assert.throws(() => { obs.walls[0].x1 = 0; }, TypeError);
+  obs.me.x = 99999;
+  obs.me.hp = 1e9;
+  obs.enemies[0].hp = 0;
+  obs.scores.b1 = 1e9;
+  assert.equal(JSON.stringify(e.snapshot().tanks), before);
+  assert.equal(e.stats.b1.score, 0);
+  assert.equal(JSON.parse(JSON.stringify(obs)).me.speed, RULES.tank.speed);
+});
+
+test("相同输入产生完全相同的对局（确定性）", () => {
+  function run() {
+    const e = new GameEngine({ bots: makeBots(4), roundLimit: 2 });
+    for (let i = 0; i < 1800 && e.phase !== "finished"; i++) {
+      const cmds = e.tanks.map((t, k) => ({
+        throttle: 1,
+        turn: Math.sin(i * 0.01 + k) > 0 ? 0.6 : -0.6,
+        turret: Math.cos(i * 0.013 + k * 2) > 0 ? 0.8 : -0.8,
+        fire: i % 30 < 10,
+      }));
+      e.step(DT, cmds);
+    }
+    return JSON.stringify(e.snapshot());
+  }
+  assert.equal(run(), run());
+});
+
+test("机器人数量限制为 2..8", () => {
+  assert.throws(() => new GameEngine({ bots: makeBots(1) }));
+  assert.throws(() => new GameEngine({ bots: makeBots(9) }));
+  const e = new GameEngine({ bots: makeBots(8) });
+  assert.equal(e.tanks.length, 8);
+});
+
+test("可调参数：裁剪/步进/缺省，改后只影响下一回合且所有坦克共用", () => {
+  assert.ok(Object.isFrozen(TUNING));
+  assert.equal("speed" in TUNING, true);
+  const r = makeRules({ speed: 999, fireCooldown: 0.2, damage: 33, maxHp: 240, bulletSpeed: 600, turnSpeed: "abc" });
+  assert.equal(r.tank.speed, 320); // 超上限裁剪
+  assert.equal(r.tank.fireCooldown, 0.2);
+  assert.equal(r.bullet.damage, 35); // 33 按 step 5 取整
+  assert.equal(r.tank.maxHp, 240);
+  assert.equal(r.bullet.speed, 600);
+  assert.equal(r.tank.turnSpeed, 3.2); // 非法值回退默认
+  assert.equal(tuningValues(r).speed, 320);
+  r.tank.speed = 1;
+  assert.equal(RULES.tank.speed, 175); // 默认常量不受影响
+
+  const e = new GameEngine({ bots: makeBots(2), autoStart: false });
+  e.configure({ rules: makeRules({ speed: 300, fireCooldown: 0.2, damage: 35, maxHp: 240 }), walls: generateMap(12345).walls, mapSeed: 12345 });
+  assert.equal(e.tanks[0].hp, 240);
+  assert.equal(e.tanks[0].maxHp, 240);
+  assert.equal(e.startRound(), true);
+  assert.equal(e.mapSeed, 12345);
+  const obs = e.observationFor(0);
+  assert.equal(obs.rules.tank.speed, 300);
+  assert.equal(obs.rules.bullet.damage, 35);
+  assert.equal(obs.mapSeed, 12345);
+  assert.equal(obs.walls.length, e.walls.length);
+  assert.equal(obs.rules.tank.maxHp, 240);
+
+  // 速度、射速在宿主生效（所有坦克一致）
+  const fast = new GameEngine({ bots: makeBots(2), rules: makeRules({ speed: 300 }) });
+  const base = new GameEngine({ bots: makeBots(2) });
+  const fast2 = new GameEngine({ bots: makeBots(2), rules: makeRules({ fireCooldown: 0.2 }) });
+  for (let i = 0; i < 12; i++) {
+    fast.step(DT, [{ throttle: 1, turn: 0, turret: 0, fire: false }, idle]);
+    base.step(DT, [{ throttle: 1, turn: 0, turret: 0, fire: false }, idle]);
+  }
+  let fastShots = 0;
+  for (let i = 0; i < 120; i++) {
+    fast2.step(DT, [{ throttle: 0, turn: 0, turret: 0, fire: true }, idle]);
+    fastShots += fast2.events.filter((ev) => ev.type === "shot" && ev.ownerId === "b0").length;
+  }
+  const df = Math.hypot(fast.tanks[0].x - 120, fast.tanks[0].y - 120);
+  const db = Math.hypot(base.tanks[0].x - 120, base.tanks[0].y - 120);
+  assert.ok(Math.abs(df / db - 300 / 175) < 0.02);
+  assert.equal(fastShots, 10); // 2 秒 / 0.2 秒间隔
+  // 同一对局里所有坦克读到同一套规则
+  assert.equal(fast.observationFor(0).rules.tank.speed, fast.observationFor(1).rules.tank.speed);
+});
+
+test("动态地图：用生成地图跑对抗，坦克不穿墙且不会卡死出生点", () => {
+  const map = generateMap(777);
+  assert.ok(map.seed === 777);
+  const e = new GameEngine({ bots: makeBots(4), walls: map.walls, mapSeed: map.seed });
+  const cmds = [
+    { throttle: 1, turn: 0.2, turret: 0.3, fire: true },
+    { throttle: 1, turn: -0.5, turret: -0.2, fire: true },
+    { throttle: 1, turn: 0.9, turret: 0.5, fire: true },
+    { throttle: -1, turn: 0.3, turret: 0.1, fire: true },
+  ];
+  for (let i = 0; i < 600; i++) {
+    e.step(DT, cmds);
+    for (const t of e.tanks) {
+      assert.ok(t.x >= 16 - 1e-6 && t.x <= 1084 + 1e-6);
+      assert.ok(t.y >= 16 - 1e-6 && t.y <= 684 + 1e-6);
+      for (const w of map.walls) {
+        assert.ok(distPointSegment(t.x, t.y, w) - w.t / 2 >= 16 - 1e-3);
+      }
+    }
+  }
+});

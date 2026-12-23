@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI 坦克激荡</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%2316181d'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='7'%20fill='%23f59e0b'/%3E%3Crect%20x='14.5'%20y='3'%20width='3'%20height='11'%20rx='1.5'%20fill='%23f59e0b'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <h1>AI 坦克激荡</h1>
+        <div class="meta" id="roundLabel">11×7 · 待开始</div>
+      </div>
+      <div class="chips" id="chips"></div>
+      <div class="timer" id="timer">00:00.0</div>
+    </header>
+    <div class="workspace">
+      <main class="stage">
+        <div class="arena-wrap" id="arenaWrap">
+          <canvas id="arena" aria-label="坦克对战观战画布"></canvas>
+          <div class="overlay show" id="overlay">
+            <div class="overlay-card" id="overlayCard">
+              <div class="ov-kicker">AI 坦克激荡</div>
+              <div class="ov-title">正在连接对局…</div>
+            </div>
+          </div>
+        </div>
+      </main>
+      <aside class="panel" id="panel" aria-label="对局控制与参数">
+        <section class="panel-sec">
+          <div class="sec-title">对局控制</div>
+          <button id="startBtn" class="primary-btn" type="button">开始</button>
+          <label class="toggle-row">
+            <input type="checkbox" id="autoToggle">
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            <span class="toggle-text"><strong>自动连开</strong><em>一轮接一轮，不用手动点</em></span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="fixedMapToggle">
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            <span class="toggle-text"><strong>固定地图</strong><em>不随机换图，沿用当前地图</em></span>
+          </label>
+          <div class="map-line">
+            <span>地图 <b id="mapSeedLabel">#000000</b></span>
+            <span class="badge" id="mapModeLabel">默认</span>
+          </div>
+          <div class="hint" id="applyHint"></div>
+        </section>
+        <section class="panel-sec">
+          <div class="sec-head">
+            <div class="sec-title">坦克参数</div>
+            <button id="resetRulesBtn" class="ghost-btn" type="button">恢复默认</button>
+          </div>
+          <div class="hint">所有坦克共用同一套数值；修改后<strong>下一回合生效</strong>，策略改不了这里。</div>
+          <div id="tunables" class="tunables"></div>
+        </section>
+        <section class="panel-sec note">
+          策略只能在自己的进程里提交油门 / 转向 / 炮塔 / 开火四个意图，无法修改地图、参数或规则。
+        </section>
+      </aside>
+    </div>
+    <footer class="statusbar">
+      <span id="status" class="ok">连接中…</span>
+      <span class="legend">墙体每回合可随机 · 参数只在右侧面板调整 · 所有坦克同一套规则</span>
+    </footer>
+  </div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

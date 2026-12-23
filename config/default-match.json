@@ -1,0 +1,17 @@
+{
+  "bots": [
+    {
+      "module": "./bots/hunter.mjs"
+    },
+    {
+      "module": "./bots/sniper.mjs"
+    },
+    {
+      "module": "./bots/flanker.mjs"
+    },
+    {
+      "module": "./bots/dodger.mjs"
+    }
+  ],
+  "rounds": 0
+}

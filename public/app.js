@@ -1,0 +1,734 @@
+const W = 1100;
+const H = 700;
+const TAU = Math.PI * 2;
+
+const canvas = document.getElementById("arena");
+const ctx = canvas.getContext("2d");
+const stageEl = document.querySelector(".stage");
+const wrapEl = document.getElementById("arenaWrap");
+const chipsEl = document.getElementById("chips");
+const timerEl = document.getElementById("timer");
+const roundLabelEl = document.getElementById("roundLabel");
+const overlayEl = document.getElementById("overlay");
+const overlayCardEl = document.getElementById("overlayCard");
+const statusEl = document.getElementById("status");
+const startBtn = document.getElementById("startBtn");
+const autoToggle = document.getElementById("autoToggle");
+const fixedMapToggle = document.getElementById("fixedMapToggle");
+const mapSeedLabel = document.getElementById("mapSeedLabel");
+const mapModeLabel = document.getElementById("mapModeLabel");
+const applyHint = document.getElementById("applyHint");
+const resetRulesBtn = document.getElementById("resetRulesBtn");
+const tunablesEl = document.getElementById("tunables");
+
+let viewScale = 1;
+function fit() {
+  const availW = Math.max(220, stageEl.clientWidth - 44);
+  const availH = Math.max(140, stageEl.clientHeight - 28);
+  const scale = Math.min(availW / W, availH / H);
+  const cssW = Math.max(220, Math.floor(W * scale));
+  const cssH = Math.max(140, Math.floor(H * scale));
+  wrapEl.style.width = cssW + "px";
+  wrapEl.style.height = cssH + "px";
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  viewScale = canvas.width / W;
+}
+new ResizeObserver(fit).observe(stageEl);
+window.addEventListener("resize", fit);
+fit();
+
+// ---------- 小工具 ----------
+const angleDiff = (a, b) => {
+  let d = (b - a + Math.PI) % TAU;
+  if (d < 0) d += TAU;
+  return d - Math.PI;
+};
+function hexToRgb(hex) {
+  hex = String(hex || "#111318").replace("#", "");
+  if (hex.length === 3) hex = hex.split("").map((c) => c + c).join("");
+  const n = parseInt(hex, 16);
+  if (!Number.isFinite(n)) return [17, 19, 24];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function shade(hex, amt) {
+  const [r, g, b] = hexToRgb(hex);
+  const target = amt < 0 ? 0 : 255;
+  const p = Math.min(1, Math.abs(amt));
+  return `rgb(${Math.round(r + (target - r) * p)},${Math.round(g + (target - g) * p)},${Math.round(b + (target - b) * p)})`;
+}
+function readable(hex) {
+  const [r, g, b] = hexToRgb(hex);
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return lum > 0.7 ? shade(hex, -0.55) : shade(hex, -0.08);
+}
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function rr(c, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+function formatTime(sec) {
+  sec = Math.max(0, Number(sec) || 0);
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  const d = Math.floor((sec * 10) % 10);
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${d}`;
+}
+function seedLabel(seed) {
+  return "#" + (Number(seed) || 0).toString(16).padStart(6, "0").toUpperCase();
+}
+
+// ---------- 状态与插值 ----------
+let state = null;
+const tankVis = new Map();
+const bulletVis = new Map();
+const fx = [];
+let banner = null;
+let lastRoundEnd = null;
+let lastMatchEnd = null;
+let shake = 0;
+let connected = false;
+let selfIdle = false;
+
+const chipMap = new Map();
+let chipOrder = "";
+let lastTimerText = "";
+let lastRoundText = "";
+let lastCardHtml = "";
+let lastStatusText = "";
+let lastStatusClass = "";
+
+function setCard(html, show) {
+  if (html !== lastCardHtml) { lastCardHtml = html; overlayCardEl.innerHTML = html; }
+  overlayEl.classList.toggle("show", !!show);
+}
+
+function winnerTitle(roundEnd) {
+  if (!roundEnd) return `<div class="ov-title">回合结束</div>`;
+  if (roundEnd.winnerName) {
+    return `<div class="ov-title" style="color:${readable(roundEnd.winnerColor || "#16181d")}">${esc(roundEnd.winnerName)} <span>获胜</span></div>`;
+  }
+  return `<div class="ov-title">平局</div>`;
+}
+
+function updateOverlay() {
+  if (!state) {
+    setCard(`<div class="ov-kicker">AI 坦克激荡</div><div class="ov-title">正在连接对局…</div>`, true);
+    return;
+  }
+  const phase = state.phase;
+  if (phase === "idle") {
+    setCard(
+      `<div class="ov-kicker">AI 坦克激荡</div><div class="ov-title">准备就绪</div><div class="ov-sub">点击右侧「开始」，或打开「自动连开」</div>`,
+      true
+    );
+  } else if (phase === "intermission") {
+    const roundEnd = lastRoundEnd || state.lastRoundEnd || null;
+    setCard(
+      `<div class="ov-kicker">ROUND ${state.round} 结束</div>${winnerTitle(roundEnd)}<div class="ov-sub">下一回合 ${Math.max(0, state.phaseTime || 0).toFixed(1)}s</div>`,
+      true
+    );
+  } else if (phase === "waiting") {
+    const roundEnd = lastRoundEnd || state.lastRoundEnd || null;
+    const ended = state.roundLimit > 0 && state.round >= state.roundLimit;
+    setCard(
+      `<div class="ov-kicker">ROUND ${state.round} 结束</div>${winnerTitle(roundEnd)}<div class="ov-sub">等待开始 · 点击右侧「${ended ? "重新开始" : "开始下一回合"}」</div>`,
+      true
+    );
+  } else if (phase === "finished") {
+    const sorted = [...state.tanks].sort((a, b) => b.score - a.score);
+    const top = sorted[0];
+    if (!top) { setCard(`<div class="ov-title">比赛结束</div>`, true); return; }
+    const rounds = lastMatchEnd ? lastMatchEnd.round : state.round;
+    setCard(
+      `<div class="ov-kicker">比赛结束 · 共 ${rounds} 回合</div><div class="ov-title" style="color:${readable(top.color)}">${esc(top.name)} <span>夺冠</span></div><div class="ov-sub">${top.score} 分 · 击杀 ${top.kills} · 回合胜 ${top.roundWins} · 点击「重新开始」再打一场</div>`,
+      true
+    );
+  } else {
+    setCard("", false);
+  }
+}
+
+function updateChips() {
+  if (!state) return;
+  const ids = state.tanks.map((t) => t.id).join(",");
+  if (ids !== chipOrder) {
+    chipOrder = ids;
+    chipMap.clear();
+    chipsEl.innerHTML = "";
+    for (const t of state.tanks) {
+      const el = document.createElement("div");
+      el.className = "chip";
+      el.style.setProperty("--c", t.color);
+      el.innerHTML = '<span class="dot"></span><span class="name"></span><span class="score"></span>';
+      el.querySelector(".name").textContent = t.name;
+      el.querySelector(".score").textContent = String(t.score);
+      chipsEl.appendChild(el);
+      chipMap.set(t.id, el);
+    }
+  }
+  const info = new Map((state.bots || []).map((b) => [b.id, b]));
+  for (const t of state.tanks) {
+    const el = chipMap.get(t.id);
+    if (!el) continue;
+    el.style.setProperty("--c", t.color);
+    const nameEl = el.querySelector(".name");
+    const scoreEl = el.querySelector(".score");
+    if (nameEl.textContent !== t.name) nameEl.textContent = t.name;
+    const sc = String(t.score);
+    if (scoreEl.textContent !== sc) scoreEl.textContent = sc;
+    const b = info.get(t.id);
+    const bad = !!(b && (b.errors > 0 || b.timeouts > 0 || b.dead));
+    el.classList.toggle("dead", !t.alive && state.phase !== "idle");
+    el.classList.toggle("err", bad);
+    el.title = bad ? (b.lastError || b.exitInfo || "策略异常") : (b && b.description ? b.description : t.name);
+  }
+}
+
+function updateStatus() {
+  let text;
+  let cls = "ok";
+  if (!connected) {
+    text = selfIdle ? "连接已关闭" : "● 连接断开，正在重连…";
+    cls = "warn";
+  } else if (!state) {
+    text = "● 已连接，等待对局数据…";
+  } else {
+    const bad = (state.bots || []).filter((b) => b.errors > 0 || b.timeouts > 0 || b.dead);
+    if (bad.length) {
+      text = "⚠ 策略异常：" + bad.map((b) => `${b.name}${b.lastError ? "（" + b.lastError + "）" : ""}`).join("；");
+      cls = "warn";
+    } else {
+      const s = state.settings || {};
+      const mode = s.auto ? "自动连开" : "手动开始";
+      const mapMode = s.fixedMap ? "固定地图" : "随机地图";
+      if (state.phase === "idle") text = `● 待开始 · ${state.tanks.length} 个策略已就绪 · ${mode} · ${mapMode}`;
+      else if (state.phase === "playing") text = `● 实时对局中 · ROUND #${state.round} · ${mode} · ${mapMode} · 规则由宿主统一执行`;
+      else if (state.phase === "intermission") text = `● 回合间隔 · 下一回合自动开始 · ${mode} · ${mapMode}`;
+      else if (state.phase === "waiting") text = `● 等待开始下一回合 · ${mode} · ${mapMode}`;
+      else if (state.phase === "finished") text = "■ 比赛结束 · 点击「重新开始」再打一场";
+      else text = "● 对局状态：" + state.phase;
+    }
+  }
+  if (text !== lastStatusText) { statusEl.textContent = text; lastStatusText = text; }
+  if (cls !== lastStatusClass) { statusEl.className = cls; lastStatusClass = cls; }
+}
+
+function renderHeader() {
+  if (!state) return;
+  const tm = formatTime(state.roundTime || 0);
+  if (tm !== lastTimerText) { timerEl.textContent = tm; lastTimerText = tm; }
+  const rl = state.phase === "idle"
+    ? `11×7 · 待开始 · 地图 ${seedLabel(state.mapSeed)}`
+    : `11×7 · ROUND #${state.round} · 地图 ${seedLabel(state.mapSeed)}`;
+  if (rl !== lastRoundText) { roundLabelEl.textContent = rl; lastRoundText = rl; }
+  updateChips();
+}
+
+// ---------- 控制面板 ----------
+const tuneInputs = new Map();
+let tuningBuilt = false;
+
+async function postJson(url, body) {
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) showHintError(data.error || `请求失败（${res.status}）`);
+    return data;
+  } catch (err) {
+    showHintError("请求失败：" + (err && err.message ? err.message : err));
+    return null;
+  }
+}
+
+let hintErrorTimer = null;
+function showHintError(msg) {
+  applyHint.textContent = "⚠ " + msg;
+  applyHint.classList.add("warn");
+  clearTimeout(hintErrorTimer);
+  hintErrorTimer = setTimeout(() => { if (state) syncTunables(); }, 2600);
+}
+
+function buildTunables(tuning) {
+  if (tuningBuilt || !Array.isArray(tuning)) return;
+  tuningBuilt = true;
+  tunablesEl.innerHTML = "";
+  for (const meta of tuning) {
+    const row = document.createElement("div");
+    row.className = "tune";
+    row.dataset.key = meta.key;
+    row.innerHTML = `
+      <div class="tune-top">
+        <label class="tune-label"></label>
+        <span class="tune-value"><input class="tune-number" type="number" inputmode="decimal"><span class="tune-unit"></span></span>
+      </div>
+      <input class="tune-range" type="range">`;
+    row.querySelector(".tune-label").textContent = meta.label;
+    row.querySelector(".tune-unit").textContent = meta.unit || "";
+    const range = row.querySelector(".tune-range");
+    const number = row.querySelector(".tune-number");
+    for (const el of [range, number]) {
+      el.min = meta.min; el.max = meta.max; el.step = meta.step;
+    }
+    range.addEventListener("input", () => { number.value = range.value; });
+    range.addEventListener("change", () => {
+      postJson("/api/settings", { rules: { [meta.key]: Number(range.value) } });
+    });
+    number.addEventListener("change", () => {
+      const v = Number(number.value);
+      if (!Number.isFinite(v)) { syncTunables(); return; }
+      const clamped = Math.max(meta.min, Math.min(meta.max, v));
+      number.value = clamped;
+      postJson("/api/settings", { rules: { [meta.key]: clamped } });
+    });
+    tunablesEl.appendChild(row);
+    tuneInputs.set(meta.key, { row, range, number, meta });
+  }
+}
+
+function syncTunables() {
+  if (!state || !state.settings || !state.rules) return;
+  const settings = state.settings;
+  buildTunables(settings.tuning);
+  const pending = settings.pendingRules || {};
+  let pendingDiff = false;
+  for (const [key, { row, range, number, meta }] of tuneInputs) {
+    const val = Number(pending[key]);
+    if (document.activeElement !== range) range.value = val;
+    if (document.activeElement !== number) number.value = Number(val.toFixed(3));
+    const cur = state.rules[meta.target] ? state.rules[meta.target][meta.prop] : val;
+    const changed = Math.abs(cur - val) > 1e-6;
+    row.classList.toggle("changed", changed);
+    row.classList.toggle("custom", Math.abs(val - meta.default) > 1e-6);
+    if (changed) pendingDiff = true;
+  }
+  if (state.phase === "idle") {
+    applyHint.textContent = "点击「开始」按当前参数开局；修改立即生效";
+    applyHint.classList.remove("warn");
+  } else if (state.phase === "playing" || state.phase === "intermission") {
+    applyHint.textContent = pendingDiff ? "参数已修改，下一回合生效" : "修改参数后下一回合生效";
+    applyHint.classList.toggle("warn", pendingDiff);
+  } else if (state.phase === "waiting") {
+    applyHint.textContent = pendingDiff ? "参数已修改，下一回合开始生效" : "下一回合开始生效";
+    applyHint.classList.toggle("warn", pendingDiff);
+  } else {
+    applyHint.textContent = pendingDiff ? "参数已修改，点「重新开始」后生效" : "点「重新开始」将清零比分";
+    applyHint.classList.toggle("warn", pendingDiff);
+  }
+}
+
+function syncControls() {
+  if (!state || !state.settings) return;
+  const s = state.settings;
+  autoToggle.checked = !!s.auto;
+  fixedMapToggle.checked = !!s.fixedMap;
+  if (state.phase === "idle") { startBtn.textContent = "开始"; startBtn.disabled = false; }
+  else if (state.phase === "playing") { startBtn.textContent = "对局进行中…"; startBtn.disabled = true; }
+  else if (state.phase === "intermission") { startBtn.textContent = "下一回合准备中…"; startBtn.disabled = true; }
+  else if (state.phase === "waiting") {
+    const ended = state.roundLimit > 0 && state.round >= state.roundLimit;
+    startBtn.textContent = ended ? "重新开始" : "开始下一回合";
+    startBtn.disabled = false;
+  } else if (state.phase === "finished") { startBtn.textContent = "重新开始"; startBtn.disabled = false; }
+  else { startBtn.textContent = "开始"; startBtn.disabled = false; }
+  mapSeedLabel.textContent = seedLabel(state.mapSeed);
+  mapModeLabel.textContent = s.fixedMap ? "固定" : (Number(state.mapSeed) === 0 ? "默认" : "随机");
+  resetRulesBtn.disabled = false;
+  syncTunables();
+}
+
+startBtn.addEventListener("click", async () => {
+  if (startBtn.disabled) return;
+  startBtn.disabled = true;
+  await postJson("/api/control", { action: "start" });
+  if (state) syncControls();
+});
+autoToggle.addEventListener("change", () => {
+  postJson("/api/settings", { auto: autoToggle.checked });
+});
+fixedMapToggle.addEventListener("change", () => {
+  postJson("/api/settings", { fixedMap: fixedMapToggle.checked });
+});
+resetRulesBtn.addEventListener("click", () => {
+  postJson("/api/settings", { resetRules: true });
+});
+
+// ---------- 特效 ----------
+function addRing(x, y, color, r0, r1, life) {
+  fx.push({ kind: "ring", x, y, color, r0, r1, life, maxLife: life });
+}
+function addSparks(x, y, color, n, speed, life, size) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * TAU;
+    const s = speed * (0.35 + Math.random() * 0.65);
+    const l = life * (0.6 + Math.random() * 0.5);
+    fx.push({ kind: "spark", x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: l, maxLife: l, color, size: size * (0.6 + Math.random() * 0.7) });
+  }
+}
+function addSmoke(x, y, n, spread, life) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * TAU;
+    const s = spread * (0.2 + Math.random() * 0.7);
+    const l = life * (0.55 + Math.random() * 0.45);
+    fx.push({ kind: "smoke", x: x + (Math.random() - 0.5) * 10, y: y + (Math.random() - 0.5) * 10, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: l, maxLife: l, r: 6 + Math.random() * 8, grow: 22 + Math.random() * 20, color: i % 3 === 0 ? "#334155" : "#64748b" });
+  }
+}
+function handleEvent(ev, color) {
+  if (ev.type === "shot") { addRing(ev.x, ev.y, color, 8, 26, 0.14); addSparks(ev.x, ev.y, color, 3, 80, 0.18, 2); }
+  else if (ev.type === "hit") { addRing(ev.x, ev.y, color, 8, 30, 0.22); addRing(ev.x, ev.y, "#ffffff", 5, 18, 0.16); addSparks(ev.x, ev.y, color, 8, 160, 0.32, 2.2); }
+  else if (ev.type === "kill") {
+    addRing(ev.x, ev.y, "#fb923c", 14, 100, 0.58);
+    addRing(ev.x, ev.y, color, 12, 66, 0.46);
+    addSparks(ev.x, ev.y, "#fb923c", 18, 280, 0.66, 3.2);
+    addSparks(ev.x, ev.y, "#fde047", 12, 200, 0.56, 2.4);
+    addSparks(ev.x, ev.y, "#ffffff", 6, 120, 0.4, 2);
+    addSmoke(ev.x, ev.y, 7, 30, 0.95);
+    shake = Math.max(shake, 5);
+  } else if (ev.type === "wallHit") { addSparks(ev.x, ev.y, "#4b5563", 4, 95, 0.22, 1.8); }
+}
+
+function ingest(s) {
+  const now = performance.now();
+  const prev = state;
+  state = s;
+  const events = Array.isArray(s.events) ? s.events : [];
+  const roundJustStarted = events.some((e) => e.type === "roundStart");
+
+  for (const t of s.tanks) {
+    let v = tankVis.get(t.id);
+    if (!v) {
+      v = { x: t.x, y: t.y, angle: t.angle, turretAngle: t.turretAngle, tx: t.x, ty: t.y, ta: t.angle, tt: t.turretAngle };
+      tankVis.set(t.id, v);
+    } else {
+      const jumped = roundJustStarted || Math.hypot(t.x - v.tx, t.y - v.ty) > 70 || Math.abs(angleDiff(v.angle, t.angle)) > 1.4;
+      if (jumped) { v.x = t.x; v.y = t.y; v.angle = t.angle; v.turretAngle = t.turretAngle; }
+      v.tx = t.x; v.ty = t.y; v.ta = t.angle; v.tt = t.turretAngle;
+    }
+  }
+  for (const id of [...tankVis.keys()]) if (!s.tanks.some((t) => t.id === id)) tankVis.delete(id);
+
+  for (const b of s.bullets) {
+    let v = bulletVis.get(b.id);
+    if (!v) {
+      bulletVis.set(b.id, { x: b.x, y: b.y, tx: b.x, ty: b.y, vx: b.vx, vy: b.vy });
+    } else {
+      if (Math.hypot(b.x - v.tx, b.y - v.ty) > 90) { v.x = b.x; v.y = b.y; }
+      v.tx = b.x; v.ty = b.y; v.vx = b.vx; v.vy = b.vy;
+    }
+  }
+  for (const id of [...bulletVis.keys()]) if (!s.bullets.some((b) => b.id === id)) bulletVis.delete(id);
+
+  if (roundJustStarted) {
+    fx.length = 0;
+    bulletVis.clear();
+    lastRoundEnd = null;
+  }
+
+  const colorOf = (id) => (s.tanks.find((t) => t.id === id) || {}).color || "#f59e0b";
+  for (const ev of events) {
+    if (ev.type === "shot") handleEvent(ev, ev.color || colorOf(ev.ownerId));
+    else if (ev.type === "hit") handleEvent(ev, colorOf(ev.targetId));
+    else if (ev.type === "kill") handleEvent(ev, ev.color || colorOf(ev.targetId));
+    else if (ev.type === "wallHit") handleEvent(ev, "#4b5563");
+    else if (ev.type === "roundStart") banner = { text: `ROUND ${ev.round}`, start: now, until: now + 1400 };
+    else if (ev.type === "roundEnd") lastRoundEnd = ev;
+    else if (ev.type === "matchEnd") lastMatchEnd = ev;
+  }
+  if (s.phase === "playing" && prev && prev.phase !== "playing") lastRoundEnd = null;
+  if (s.phase === "playing") lastMatchEnd = null;
+
+  renderHeader();
+  syncControls();
+  updateOverlay();
+  updateStatus();
+}
+
+// ---------- 绘制 ----------
+function drawWall(w) {
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "#23262d";
+  ctx.lineWidth = w.t;
+  ctx.beginPath();
+  ctx.moveTo(w.x1, w.y1);
+  ctx.lineTo(w.x2, w.y2);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,.06)";
+  ctx.lineWidth = Math.max(1, w.t * 0.26);
+  ctx.beginPath();
+  ctx.moveTo(w.x1, w.y1);
+  ctx.lineTo(w.x2, w.y2);
+  ctx.stroke();
+}
+
+function drawBullet(v) {
+  const sp = Math.hypot(v.vx, v.vy) || 1;
+  const ux = v.vx / sp;
+  const uy = v.vy / sp;
+  const tail = 24;
+  const grad = ctx.createLinearGradient(v.x - ux * tail, v.y - uy * tail, v.x, v.y);
+  grad.addColorStop(0, "rgba(20,24,32,0)");
+  grad.addColorStop(1, "rgba(20,24,32,.42)");
+  ctx.strokeStyle = grad;
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(v.x - ux * tail, v.y - uy * tail);
+  ctx.lineTo(v.x, v.y);
+  ctx.stroke();
+  ctx.fillStyle = "#15171c";
+  ctx.beginPath();
+  ctx.arc(v.x, v.y, 4.4, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.78)";
+  ctx.beginPath();
+  ctx.arc(v.x - 1.2, v.y - 1.4, 1.1, 0, TAU);
+  ctx.fill();
+}
+
+function drawTank(t, v) {
+  const r = t.radius || 16;
+  const x = v.x;
+  const y = v.y;
+  ctx.save();
+  ctx.fillStyle = "rgba(15,23,42,.12)";
+  ctx.beginPath();
+  ctx.ellipse(x + 2, y + 4, r * 1.12, r * 0.95, 0, 0, TAU);
+  ctx.fill();
+  ctx.translate(x, y);
+
+  ctx.save();
+  ctx.rotate(v.angle);
+  ctx.fillStyle = shade(t.color, -0.56);
+  rr(ctx, -r * 1.02, -r * 0.96, r * 2.04, r * 0.42, 5);
+  ctx.fill();
+  rr(ctx, -r * 1.02, r * 0.54, r * 2.04, r * 0.42, 5);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.26)";
+  ctx.lineWidth = 1.2;
+  for (let i = -4; i <= 4; i++) {
+    const xx = i * r * 0.23;
+    ctx.beginPath();
+    ctx.moveTo(xx, -r * 0.92);
+    ctx.lineTo(xx, -r * 0.58);
+    ctx.moveTo(xx, r * 0.58);
+    ctx.lineTo(xx, r * 0.92);
+    ctx.stroke();
+  }
+  ctx.fillStyle = t.color;
+  rr(ctx, -r * 0.88, -r * 0.6, r * 1.76, r * 1.2, r * 0.26);
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = shade(t.color, -0.42);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,.4)";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.62, -r * 0.38);
+  ctx.lineTo(r * 0.48, -r * 0.38);
+  ctx.stroke();
+  ctx.fillStyle = shade(t.color, -0.32);
+  rr(ctx, -r * 0.72, r * 0.16, r * 0.36, r * 0.2, 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.rotate(v.angle + v.turretAngle);
+  ctx.fillStyle = shade(t.color, -0.5);
+  rr(ctx, r * 0.12, -3.5, r * 1.58, 7, 3);
+  ctx.fill();
+  ctx.strokeStyle = shade(t.color, -0.66);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.56, 0, TAU);
+  ctx.fillStyle = shade(t.color, 0.06);
+  ctx.fill();
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = shade(t.color, -0.45);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.19, 0, TAU);
+  ctx.fillStyle = shade(t.color, -0.28);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.36, Math.PI * 0.95, Math.PI * 1.45);
+  ctx.strokeStyle = "rgba(255,255,255,.5)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+  ctx.restore();
+
+  const label = readable(t.color);
+  ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  ctx.lineJoin = "round";
+  const textW = ctx.measureText(t.name).width;
+  const lx = Math.max(textW / 2 + 12, Math.min(W - textW / 2 - 12, x));
+  const ly = Math.max(20, y - r - 12);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "rgba(255,255,255,.94)";
+  ctx.strokeText(t.name, lx, ly);
+  ctx.fillStyle = label;
+  ctx.fillText(t.name, lx, ly);
+
+  const bw = 38;
+  const bh = 4.5;
+  const bx = Math.max(8, Math.min(W - 8 - bw, x - bw / 2));
+  const by = Math.min(H - 12, y + r + 8);
+  ctx.fillStyle = "rgba(15,23,42,.14)";
+  rr(ctx, bx, by, bw, bh, 2.2);
+  ctx.fill();
+  const ratio = Math.max(0, Math.min(1, t.hp / t.maxHp));
+  if (ratio > 0) {
+    ctx.fillStyle = ratio > 0.5 ? "#22c55e" : ratio > 0.25 ? "#f59e0b" : "#ef4444";
+    rr(ctx, bx, by, Math.max(2, bw * ratio), bh, 2.2);
+    ctx.fill();
+  }
+}
+
+function drawFx(p) {
+  const t = Math.max(0, Math.min(1, p.life / p.maxLife));
+  if (p.kind === "spark") {
+    ctx.globalAlpha = t;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * (0.35 + 0.65 * t), 0, TAU);
+    ctx.fill();
+  } else if (p.kind === "ring") {
+    ctx.globalAlpha = t * 0.9;
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = 2 + 2.5 * t;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r0 + (p.r1 - p.r0) * (1 - t), 0, TAU);
+    ctx.stroke();
+  } else if (p.kind === "smoke") {
+    ctx.globalAlpha = t * 0.28;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r + p.grow * (1 - t), 0, TAU);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function draw(now) {
+  ctx.setTransform(viewScale, 0, 0, viewScale, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, W, H);
+  if (!state) return;
+
+  if (shake > 0.05) ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
+
+  ctx.fillStyle = "rgba(20,24,32,.05)";
+  for (let gx = 100; gx < W; gx += 100) {
+    for (let gy = 100; gy < H; gy += 100) {
+      ctx.beginPath();
+      ctx.arc(gx, gy, 1.2, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  for (const w of state.walls) drawWall(w);
+
+  ctx.strokeStyle = "#23262d";
+  ctx.lineWidth = 3.4;
+  rr(ctx, 2, 2, W - 4, H - 4, 16);
+  ctx.stroke();
+
+  for (const [, v] of bulletVis) drawBullet(v);
+  for (const t of state.tanks) {
+    if (!t.alive) continue;
+    const v = tankVis.get(t.id);
+    if (v) drawTank(t, v);
+  }
+  for (const p of fx) drawFx(p);
+
+  if (banner && now < banner.until) {
+    const p = (now - banner.start) / (banner.until - banner.start);
+    const alpha = p < 0.12 ? p / 0.12 : p > 0.78 ? (1 - p) / 0.22 : 1;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = '800 58px -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif';
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "4px";
+    const ty = H / 2 - 12;
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = "rgba(255,255,255,.88)";
+    ctx.strokeText(banner.text, W / 2, ty);
+    ctx.fillStyle = "#1b1e24";
+    ctx.fillText(banner.text, W / 2, ty);
+    ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif';
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "6px";
+    ctx.fillStyle = "rgba(27,30,36,.5)";
+    ctx.fillText("FIGHT", W / 2, ty + 46);
+    ctx.restore();
+  }
+  if (shake > 0.05) ctx.setTransform(viewScale, 0, 0, viewScale, 0, 0);
+}
+
+let lastFrame = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - lastFrame) / 1000);
+  lastFrame = now;
+  const k = 1 - Math.exp(-dt * 26);
+  for (const [, v] of tankVis) {
+    v.x += (v.tx - v.x) * k;
+    v.y += (v.ty - v.y) * k;
+    v.angle += angleDiff(v.angle, v.ta) * k;
+    v.turretAngle += angleDiff(v.turretAngle, v.tt) * k;
+  }
+  const kb = 1 - Math.exp(-dt * 42);
+  for (const [, v] of bulletVis) {
+    v.x += (v.tx - v.x) * kb;
+    v.y += (v.ty - v.y) * kb;
+  }
+  for (let i = fx.length - 1; i >= 0; i--) {
+    const p = fx[i];
+    p.life -= dt;
+    if (p.life <= 0) { fx.splice(i, 1); continue; }
+    if (p.kind === "spark" || p.kind === "smoke") {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      const drag = Math.pow(p.kind === "spark" ? 0.02 : 0.2, dt);
+      p.vx *= drag;
+      p.vy *= drag;
+    }
+  }
+  shake *= Math.pow(0.001, dt);
+  if (shake < 0.04) shake = 0;
+  draw(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- 连接 ----------
+function connect() {
+  const es = new EventSource("/api/stream");
+  es.onopen = () => { connected = true; updateStatus(); };
+  es.onerror = () => { connected = false; updateStatus(); };
+  es.onmessage = (e) => {
+    let s;
+    try { s = JSON.parse(e.data); } catch { return; }
+    connected = true;
+    ingest(s);
+  };
+}
+window.addEventListener("beforeunload", () => { selfIdle = true; });
+connect();
+updateOverlay();
+updateStatus();

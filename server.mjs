@@ -1,0 +1,639 @@
+#!/usr/bin/env node
+// server.mjs —— 观战服务：宿主进程跑权威模拟，策略在各自子进程里。
+import http from "node:http";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { networkInterfaces } from "node:os";
+import { randomInt } from "node:crypto";
+import { performance } from "node:perf_hooks";
+import {
+  GameEngine,
+  RULES,
+  TUNING,
+  TUNING_LIST,
+  DEFAULT_TUNING,
+  makeRules,
+  tuningValues,
+} from "./engine.mjs";
+import { generateMap, DEFAULT_WALLS } from "./maps.mjs";
+import { createBots, loadMatchConfig, parseTimeout, ROOT } from "./bots.mjs";
+import { validateBot } from "./validate.mjs";
+import { runBenchmark, SUITES, RULE_PROFILES, REFERENCE_BOTS } from "./bench.mjs";
+
+const PUBLIC_DIR = path.join(ROOT, "public");
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".ico": "image/x-icon",
+};
+
+function parseArgs(argv) {
+  const out = {
+    port: Number(process.env.PORT) || 3000,
+    host: process.env.HOST || "0.0.0.0",
+    match: "config/default-match.json",
+    rounds: null,
+    timeoutMs: undefined,
+    allowRemoteValidate: false,
+    help: false,
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--port") out.port = Number(argv[++i]);
+    else if (a === "--host") out.host = argv[++i];
+    else if (a === "--match") out.match = argv[++i];
+    else if (a === "--rounds") out.rounds = Number(argv[++i]);
+    else if (a === "--timeout") out.timeoutMs = Number(argv[++i]);
+    else if (a === "--allow-remote-validate") out.allowRemoteValidate = true;
+    else if (a === "--help" || a === "-h") out.help = true;
+  }
+  return out;
+}
+
+const USAGE = [
+  "AI 坦克激荡 观战服务",
+  "用法: node server.mjs [--port 3000] [--host 0.0.0.0] [--match config/default-match.json] [--rounds 0] [--timeout 80]",
+  "  --rounds 0 表示无限回合；>0 表示打满 N 回合后结束",
+  "  --allow-remote-validate 允许非本机访问 /api/validate（默认仅 127.0.0.1）",
+  "启动后在观战页点「开始」或打开「自动连开」；地图/参数/固定地图都在观战页右侧面板调整。",
+].join("\n");
+
+const args = parseArgs(process.argv.slice(2));
+if (args.help) { console.log(USAGE); process.exit(0); }
+if (!Number.isInteger(args.port) || args.port <= 0 || args.port > 65535) {
+  console.error("端口不合法");
+  process.exit(1);
+}
+
+let cfg;
+let runtimes;
+let timeoutMs;
+try {
+  cfg = await loadMatchConfig(args.match);
+  const roundLimit = args.rounds != null && Number.isFinite(args.rounds) && args.rounds > 0
+    ? Math.floor(args.rounds)
+    : cfg.rounds;
+  args.rounds = roundLimit;
+  timeoutMs = args.timeoutMs ?? parseTimeout();
+  args.timeoutMs = timeoutMs;
+  runtimes = await createBots(cfg.bots, { timeoutMs });
+} catch (err) {
+  console.error("启动失败：" + (err && err.message ? err.message : err));
+  process.exit(1);
+}
+
+// ------------------------------ 对局状态 ------------------------------
+// 模式：手动开始 / 自动连开；地图：随机换图 / 固定沿用当前图；参数：待生效（下一回合开始生效）
+let autoMode = false;
+let fixedMap = false;
+let currentSeed = 0;
+let pendingRules = { ...DEFAULT_TUNING };
+
+const engine = new GameEngine({
+  bots: runtimes.map((rt) => ({ id: rt.id, name: rt.name, color: rt.color })),
+  roundLimit: args.rounds,
+  rules: makeRules(pendingRules),
+  walls: DEFAULT_WALLS,
+  mapSeed: currentSeed,
+  autoStart: false,
+});
+
+function makeSnapshot() {
+  const snap = engine.snapshot();
+  snap.bots = runtimes.map((rt) => rt.info());
+  snap.timeoutMs = args.timeoutMs;
+  snap.roundLimit = args.rounds;
+  snap.settings = {
+    auto: autoMode,
+    fixedMap,
+    mapSeed: currentSeed,
+    pendingRules: { ...pendingRules },
+    defaults: { ...DEFAULT_TUNING },
+    tuning: TUNING_LIST,
+  };
+  return JSON.stringify(snap);
+}
+
+let latest = makeSnapshot();
+const clients = new Set();
+const dt = 1 / RULES.tickRate;
+const TICK_MS = 1000 / RULES.tickRate;
+
+function broadcast() {
+  latest = makeSnapshot();
+  for (const res of clients) {
+    if (res.writableLength > 1_000_000) continue; // 慢客户端跳过这一帧
+    try {
+      res.write(`data: ${latest}\n\n`);
+    } catch {
+      clients.delete(res);
+    }
+  }
+}
+
+function nextRandomSeed(prev) {
+  let s;
+  do { s = randomInt(1, 0x7fffffff); } while (s === prev);
+  return s;
+}
+
+function nextMapForRound() {
+  if (fixedMap) return generateMap(currentSeed);
+  return generateMap(nextRandomSeed(currentSeed));
+}
+
+// 开始下一回合（或比赛结束后重新开始）。手动「开始」按钮与自动连开都走这里。
+function startNextRound() {
+  if (engine.phase === "playing" || engine.phase === "intermission") return false;
+  const wasFinished = engine.phase === "finished";
+  const map = nextMapForRound();
+  engine.configure({ rules: makeRules(pendingRules), walls: map.walls, mapSeed: map.seed });
+  currentSeed = map.seed;
+  if (wasFinished) engine.restartMatch();
+  else engine.startRound();
+  broadcast();
+  return true;
+}
+
+async function tickOnce() {
+  if (engine.phase === "playing") {
+    const results = await Promise.all(runtimes.map((rt, i) => rt.think(engine.observationFor(i))));
+    engine.step(dt, results.map((r) => r.cmd));
+    if (engine.phase === "intermission" && !autoMode) {
+      // 手动模式：不等待 3 秒倒计时，直接进入“等待开始下一回合”
+      engine.phase = "waiting";
+      engine.phaseTime = 0;
+    }
+    broadcast();
+    return true;
+  }
+  if (engine.phase === "intermission") {
+    engine.step(dt, []);
+    if (engine.phase === "waiting") {
+      if (autoMode) startNextRound();
+      else broadcast();
+    } else {
+      broadcast();
+    }
+    return true;
+  }
+  return false;
+}
+
+let busy = false;
+let lastTime = performance.now();
+let acc = 0;
+const timer = setInterval(async () => {
+  if (busy) return;
+  busy = true;
+  try {
+    const now = performance.now();
+    acc = Math.min(acc + (now - lastTime), 240);
+    lastTime = now;
+    const steps = Math.min(4, Math.floor(acc / TICK_MS));
+    if (steps <= 0) return;
+    acc -= steps * TICK_MS;
+    for (let i = 0; i < steps; i++) {
+      const more = await tickOnce();
+      if (!more) { acc = 0; break; }
+    }
+  } catch (err) {
+    console.error("[loop] 对局循环异常:", err);
+  } finally {
+    busy = false;
+  }
+}, 4);
+
+// ------------------------------ HTTP 工具 ------------------------------
+let evaluating = false;
+
+function isLoopback(req) {
+  const addr = req.socket.remoteAddress || "";
+  return addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1";
+}
+
+function sendJson(res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  res.end(body);
+}
+
+function readBody(req, limit = 64 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > limit) {
+        reject(new Error("请求体过大（上限 64KB）"));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+async function readJsonBody(req, res) {
+  try {
+    const body = JSON.parse(await readBody(req));
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      sendJson(res, 400, { error: "请求体必须是 JSON 对象" });
+      return null;
+    }
+    return body;
+  } catch (err) {
+    sendJson(res, 400, { error: "请求体必须是 JSON：" + err.message });
+    return null;
+  }
+}
+
+// ------------------------------ 控制 / 设置接口 ------------------------------
+async function handleControl(req, res) {
+  if (req.method !== "POST") {
+    sendJson(res, 405, { error: "请用 POST /api/control，body: {\"action\":\"start\"}" });
+    return;
+  }
+  const body = await readJsonBody(req, res);
+  if (!body) return;
+  if (body.action === "start") {
+    const started = startNextRound();
+    sendJson(res, 200, { ok: true, started, phase: engine.phase, round: engine.round, mapSeed: currentSeed });
+    return;
+  }
+  sendJson(res, 400, { error: "未知 action，目前支持 start" });
+}
+
+async function handleSettings(req, res) {
+  if (req.method !== "POST") {
+    sendJson(res, 405, { error: "请用 POST /api/settings，body 例：{\"auto\":true} 或 {\"rules\":{\"speed\":220}} 或 {\"resetRules\":true}" });
+    return;
+  }
+  const body = await readJsonBody(req, res);
+  if (!body) return;
+
+  // 先校验所有字段，再统一应用
+  const next = { auto: autoMode, fixedMap };
+  if (body.auto !== undefined) {
+    if (typeof body.auto !== "boolean") return sendJson(res, 400, { error: "auto 必须是 true/false" });
+    next.auto = body.auto;
+  }
+  if (body.fixedMap !== undefined) {
+    if (typeof body.fixedMap !== "boolean") return sendJson(res, 400, { error: "fixedMap 必须是 true/false" });
+    next.fixedMap = body.fixedMap;
+  }
+  let nextRules = { ...pendingRules };
+  if (body.resetRules === true) nextRules = { ...DEFAULT_TUNING };
+  else if (body.resetRules !== undefined && body.resetRules !== false) {
+    return sendJson(res, 400, { error: "resetRules 必须是 true/false" });
+  }
+  if (body.rules !== undefined) {
+    if (!body.rules || typeof body.rules !== "object" || Array.isArray(body.rules)) {
+      return sendJson(res, 400, { error: "rules 必须是 { 参数名: 数字 } 对象" });
+    }
+    for (const [key, val] of Object.entries(body.rules)) {
+      if (!(key in TUNING)) {
+        return sendJson(res, 400, { error: `未知参数 ${key}；可调参数：${Object.keys(TUNING).join(", ")}` });
+      }
+      const n = Number(val);
+      if (!Number.isFinite(n)) return sendJson(res, 400, { error: `参数 ${key} 必须是数字` });
+      nextRules[key] = n;
+    }
+    nextRules = tuningValues(makeRules(nextRules));
+  }
+
+  const autoWas = autoMode;
+  pendingRules = nextRules;
+  fixedMap = next.fixedMap;
+  autoMode = next.auto;
+
+  // 参数：空闲时立即同步到预览；对局中/间隔中只影响下一回合
+  if (engine.phase === "idle") engine.configure({ rules: makeRules(pendingRules) });
+
+  if (!autoMode && engine.phase === "intermission") {
+    engine.phase = "waiting";
+    engine.phaseTime = 0;
+  }
+  if (autoMode && !autoWas && (engine.phase === "idle" || engine.phase === "waiting")) {
+    startNextRound();
+  }
+  broadcast();
+  sendJson(res, 200, {
+    ok: true,
+    settings: {
+      auto: autoMode,
+      fixedMap,
+      mapSeed: currentSeed,
+      pendingRules: { ...pendingRules },
+    },
+    current: {
+      phase: engine.phase,
+      round: engine.round,
+      mapSeed: engine.mapSeed,
+      rules: tuningValues(engine.rules),
+    },
+  });
+}
+
+async function handleValidate(req, res) {
+  if (!isLoopback(req) && !args.allowRemoteValidate) {
+    sendJson(res, 403, { error: "校验接口默认只允许本机调用；远程调用请用 --allow-remote-validate 启动" });
+    return;
+  }
+  if (req.method !== "POST") {
+    sendJson(res, 405, {
+      error: "请用 POST /api/validate，JSON 请求体二选一：{\"module\":\"bots/xxx.mjs\"} 或 {\"cmd\":\"python3 bots/xxx.py\"}",
+    });
+    return;
+  }
+  if (evaluating) {
+    sendJson(res, 429, { error: "已有校验/评测在进行中，请稍后再试" });
+    return;
+  }
+  const body = await readJsonBody(req, res);
+  if (!body) return;
+  const hasModule = typeof body.module === "string" && body.module.trim().length > 0;
+  const hasCmd = typeof body.cmd === "string" && body.cmd.trim().length > 0;
+  if (hasModule === hasCmd) {
+    sendJson(res, 400, { error: "module 与 cmd 必须二选一" });
+    return;
+  }
+  const opts = {};
+  if (body.smokeSeconds != null) {
+    const n = Number(body.smokeSeconds);
+    if (!Number.isFinite(n) || n < 5 || n > 60) {
+      sendJson(res, 400, { error: "smokeSeconds 需在 5..60 之间" });
+      return;
+    }
+    opts.smokeSeconds = n;
+  }
+  if (body.timeoutMs != null) {
+    const n = Number(body.timeoutMs);
+    if (!Number.isFinite(n) || n < 20 || n > 1000) {
+      sendJson(res, 400, { error: "timeoutMs 需在 20..1000 之间" });
+      return;
+    }
+    opts.timeoutMs = n;
+  }
+  const spec = hasModule ? { module: body.module.trim() } : { cmd: body.cmd.trim() };
+  evaluating = true;
+  try {
+    const report = await validateBot(spec, opts);
+    sendJson(res, 200, report);
+  } catch (err) {
+    sendJson(res, 500, { error: "校验过程出错：" + (err && err.message ? err.message : err) });
+  } finally {
+    evaluating = false;
+  }
+}
+
+// ------------------------------ 评测 / 迭代环境接口 ------------------------------
+async function handleBenchmark(req, res) {
+  if (req.method === "GET") {
+    sendJson(res, 200, {
+      description: "策略自测/迭代环境：POST 同一路径提交候选策略，按套件跑多地图×多规则×1v1/混战，返回评分、分组指标、分析提示与逐回合过程数据",
+      suites: SUITES,
+      ruleProfiles: RULE_PROFILES,
+      references: Object.keys(REFERENCE_BOTS),
+      usage: {
+        method: "POST",
+        body: {
+          module: "bots/xxx.mjs（与 cmd 二选一）",
+          cmd: "可选：任意语言 JSONL 策略进程命令（仅本机）",
+          suite: "quick | standard | full，默认 quick",
+          maps: "可选：覆盖地图种子数组，如 [0, 20261223]",
+          rules: "可选：覆盖规则档位数组，如 [\"default\",\"fast\",\"heavy\"]",
+          opponents: "可选：参考机器人数组，如 [\"hunter\",\"dodger\"]",
+          mode: "可选：duel | ffa | both",
+          ffaMaps: "可选：混战地图种子数组",
+          timeoutMs: "可选：单帧响应上限（20..1000）",
+          includeRounds: "可选：是否返回 rounds[] 逐回合明细（默认 false，CLI 默认包含）",
+        },
+      },
+    });
+    return;
+  }
+  if (!isLoopback(req) && !args.allowRemoteValidate) {
+    sendJson(res, 403, { error: "评测接口默认只允许本机调用；远程调用请用 --allow-remote-validate 启动" });
+    return;
+  }
+  if (req.method !== "POST") {
+    sendJson(res, 405, { error: "请用 POST /api/benchmark；GET 同一路径可查看套件/规则/参考机器人列表" });
+    return;
+  }
+  if (evaluating) {
+    sendJson(res, 429, { error: "已有校验/评测在进行中，请稍后再试" });
+    return;
+  }
+  const body = await readJsonBody(req, res);
+  if (!body) return;
+  const hasModule = typeof body.module === "string" && body.module.trim().length > 0;
+  const hasCmd = typeof body.cmd === "string" && body.cmd.trim().length > 0;
+  if (hasModule === hasCmd) {
+    sendJson(res, 400, { error: "module 与 cmd 必须二选一" });
+    return;
+  }
+  const opts = { suite: body.suite || "quick", verbose: false };
+  if (body.suite != null && !(body.suite in SUITES)) {
+    sendJson(res, 400, { error: `未知 suite: ${body.suite}（可选：${Object.keys(SUITES).join(", ")}）` });
+    return;
+  }
+  if (body.maps != null) {
+    if (!Array.isArray(body.maps)) return sendJson(res, 400, { error: "maps 必须是数字数组" });
+    opts.maps = body.maps;
+  }
+  if (body.ffaMaps != null) {
+    if (!Array.isArray(body.ffaMaps)) return sendJson(res, 400, { error: "ffaMaps 必须是数字数组" });
+    opts.ffaMaps = body.ffaMaps;
+  }
+  if (body.rules != null) {
+    if (!Array.isArray(body.rules)) return sendJson(res, 400, { error: "rules 必须是规则档位名数组" });
+    opts.rules = body.rules;
+  }
+  if (body.opponents != null) {
+    if (!Array.isArray(body.opponents)) return sendJson(res, 400, { error: "opponents 必须是参考机器人名数组" });
+    opts.opponents = body.opponents;
+  }
+  if (body.mode != null) {
+    if (typeof body.mode !== "string") return sendJson(res, 400, { error: "mode 必须是 duel / ffa / both" });
+    opts.mode = body.mode;
+  }
+  if (body.timeoutMs != null) {
+    const n = Number(body.timeoutMs);
+    if (!Number.isFinite(n) || n < 20 || n > 1000) return sendJson(res, 400, { error: "timeoutMs 需在 20..1000 之间" });
+    opts.timeoutMs = n;
+  }
+  const spec = hasModule ? { module: body.module.trim() } : { cmd: body.cmd.trim() };
+  evaluating = true;
+  try {
+    const report = await runBenchmark(spec, opts);
+    if (!body.includeRounds) delete report.rounds;
+    sendJson(res, 200, report);
+  } catch (err) {
+    sendJson(res, 400, { ok: false, error: "评测失败：" + (err && err.message ? err.message : err) });
+  } finally {
+    evaluating = false;
+  }
+}
+
+// ------------------------------ 静态文件与路由 ------------------------------
+async function handleStatic(req, res, pathname) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    sendJson(res, 405, { error: "只支持 GET" });
+    return;
+  }
+  let rel = pathname === "/" ? "/index.html" : pathname;
+  try {
+    rel = decodeURIComponent(rel);
+  } catch {
+    sendJson(res, 400, { error: "路径不合法" });
+    return;
+  }
+  const file = path.resolve(PUBLIC_DIR, "." + rel);
+  if (!file.startsWith(PUBLIC_DIR + path.sep)) {
+    sendJson(res, 403, { error: "禁止访问" });
+    return;
+  }
+  try {
+    const data = await readFile(file);
+    res.writeHead(200, {
+      "Content-Type": MIME[path.extname(file).toLowerCase()] || "application/octet-stream",
+      "Cache-Control": "no-cache",
+    });
+    res.end(req.method === "HEAD" ? undefined : data);
+  } catch {
+    sendJson(res, 404, { error: "Not Found" });
+  }
+}
+
+async function handle(req, res) {
+  const url = new URL(req.url || "/", "http://localhost");
+  const pathname = url.pathname;
+
+  if (pathname === "/api/stream") {
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "Connection": "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    res.write("retry: 500\n\n");
+    res.write(`data: ${latest}\n\n`);
+    clients.add(res);
+    req.on("close", () => clients.delete(res));
+    return;
+  }
+  if (pathname === "/api/state") {
+    res.writeHead(200, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    res.end(latest);
+    return;
+  }
+  if (pathname === "/api/health") {
+    sendJson(res, 200, {
+      ok: true,
+      tick: engine.tick,
+      round: engine.round,
+      phase: engine.phase,
+      auto: autoMode,
+      fixedMap,
+      mapSeed: engine.mapSeed,
+      rules: tuningValues(engine.rules),
+      bots: runtimes.map((rt) => ({ id: rt.id, name: rt.name, dead: rt.dead, errors: rt.errors, timeouts: rt.timeouts })),
+    });
+    return;
+  }
+  if (pathname === "/api/control") {
+    await handleControl(req, res);
+    return;
+  }
+  if (pathname === "/api/settings") {
+    await handleSettings(req, res);
+    return;
+  }
+  if (pathname === "/api/validate") {
+    await handleValidate(req, res);
+    return;
+  }
+  if (pathname === "/api/benchmark") {
+    await handleBenchmark(req, res);
+    return;
+  }
+  await handleStatic(req, res, pathname);
+}
+
+const server = http.createServer((req, res) => {
+  handle(req, res).catch((err) => {
+    console.error("[http]", err);
+    try { sendJson(res, 500, { error: "服务器内部错误" }); } catch {}
+  });
+});
+
+let listening = false;
+server.on("error", (err) => {
+  if (!listening) {
+    console.error(`监听失败（${args.host}:${args.port}）：${err.message}`);
+    for (const rt of runtimes) rt.stop();
+    process.exit(1);
+  }
+  console.error("[server]", err.message);
+});
+
+await new Promise((resolve, reject) => {
+  server.listen(args.port, args.host, () => {
+    listening = true;
+    resolve();
+  });
+  server.once("error", reject);
+});
+
+function lanUrls(port) {
+  const urls = [];
+  const ifaces = networkInterfaces();
+  for (const list of Object.values(ifaces)) {
+    for (const iface of list || []) {
+      if (iface.family === "IPv4" && !iface.internal) urls.push(`http://${iface.address}:${port}`);
+    }
+  }
+  return urls;
+}
+
+console.log("AI 坦克激荡 已启动（待开始）");
+console.log("  对局：" + runtimes.map((rt) => rt.name).join(" vs "));
+console.log("  回合上限：" + (args.rounds > 0 ? `${args.rounds} 回合` : "无限"));
+console.log("  本机观战：" + `http://127.0.0.1:${args.port}`);
+for (const u of lanUrls(args.port)) console.log("  局域网观战：" + u);
+console.log("  观战页右侧面板：开始 / 自动连开 / 固定地图 / 坦克参数 / 恢复默认");
+console.log("  控制接口：POST /api/control {\"action\":\"start\"}  ·  POST /api/settings {\"auto\":true,\"fixedMap\":false,\"rules\":{...}}");
+console.log("  校验接口：POST /api/validate  （默认仅本机；body: {\"module\":\"bots/xxx.mjs\"}）");
+console.log("  评测接口：POST /api/benchmark （默认仅本机；GET 同路径看套件/规则/参考机器人）");
+console.log("  实时数据：GET /api/state  ·  SSE /api/stream  ·  健康检查 /api/health");
+console.log("  策略超时上限：" + args.timeoutMs + "ms/帧（BOT_TIMEOUT_MS 可调）");
+console.log("  按 Ctrl+C 结束");
+
+let shuttingDown = false;
+function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  clearInterval(timer);
+  for (const rt of runtimes) rt.stop();
+  for (const c of clients) { try { c.end(); } catch {} }
+  clients.clear();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 400).unref();
+}
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

@@ -1,0 +1,5 @@
+dist/
+bench-history.jsonl
+*.log
+.DS_Store
+node_modules/
