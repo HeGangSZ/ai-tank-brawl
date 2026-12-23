@@ -386,3 +386,27 @@ input[type="range"].tune-range {
   .panel { flex: 0 0 auto; width: 100%; border-left: none; border-top: 1px solid var(--line); overflow: visible; }
   .statusbar { padding: 8px 14px; }
 }
+
+/* 计分板 */
+.tiny-badge { font-size: 10.5px; color: #6b7280; background: #eef0f3; border-radius: 99px; padding: 2px 7px; font-variant-numeric: tabular-nums; }
+.scoreboard { display: flex; flex-direction: column; gap: 5px; }
+.score-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 12px; min-width: 0; }
+.score-row .sdot { width: 9px; height: 9px; border-radius: 50%; background: var(--c, #111); flex: 0 0 auto; }
+.score-row .sname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: #1f2937; }
+.score-row .wdl { display: flex; gap: 7px; white-space: nowrap; color: #9ca3af; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.score-row .wdl b { color: #111827; font-size: 12px; margin-right: 1px; }
+/* 历史对战 */
+.replay-tools { display: flex; gap: 6px; flex-wrap: wrap; }
+.replay-tools[hidden] { display: none; }
+.replay-tools .ghost-btn { flex: 1 1 0; min-width: 68px; }
+.history-list { display: flex; flex-direction: column; gap: 5px; max-height: 230px; overflow-y: auto; padding-right: 2px; }
+.history-item { appearance: none; width: 100%; text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 7px 9px; cursor: pointer; display: flex; flex-direction: column; gap: 3px; font-family: inherit; color: inherit; transition: border-color .12s ease, background .12s ease; }
+.history-item:hover { background: #f8fafc; border-color: #cbd5e1; }
+.history-item.active { border-color: #16181d; background: #f8fafc; }
+.history-item.legacy { opacity: .62; }
+.hi-top { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: #9ca3af; font-variant-numeric: tabular-nums; }
+.hi-top .hi-round { font-weight: 800; color: #4b5563; }
+.hi-top .hi-badge { margin-left: auto; border-radius: 99px; padding: 1px 6px; background: #eef0f3; color: #6b7280; font-size: 10px; }
+.hi-top .hi-badge.live { background: #ecfdf5; color: #047857; }
+.hi-title { font-size: 12px; font-weight: 750; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hi-meta { font-size: 10.5px; color: #9ca3af; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }

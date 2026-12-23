@@ -18,8 +18,8 @@ test("规则常量被冻结，策略无法通过接口改写", () => {
   assert.ok(Object.isFrozen(RULES.round));
   assert.ok(Object.isFrozen(WALLS));
   assert.ok(Object.isFrozen(WALLS[0]));
-  assert.equal(RULES.tank.fireCooldown, 1);
-  assert.equal(RULES.tank.speed, 95);
+  assert.equal(RULES.tank.fireCooldown, 0.55);
+  assert.equal(RULES.tank.speed, 145);
   assert.equal(RULES.bullet.damage, 100);
   assert.equal(RULES.bullet.damage, RULES.tank.maxHp); // 默认一击必杀
   assert.throws(() => { RULES.tank.speed = 999; }, TypeError);
@@ -52,7 +52,7 @@ test("射速对所有坦克一致，只由宿主冷却决定", () => {
     e.step(DT, [{ throttle: 0, turn: 0, turret: 0, fire: true, fireCooldown: 0, cooldown: -100 }, idle]);
     shots += e.events.filter((ev) => ev.type === "shot" && ev.ownerId === "b0").length;
   }
-  assert.equal(shots, 2); // 0、1 秒各一发
+  assert.equal(shots, 4); // 冷却 0.55s：0、0.55、1.1、1.65 秒各一发
 });
 
 test("命中、伤害、击杀与计分走宿主规则", () => {
@@ -120,8 +120,14 @@ test("回合超时结算、胜者奖励、回合上限与等待/手动开下一�
   const end = e.events.find((ev) => ev.type === "roundEnd");
   assert.ok(end);
   assert.equal(end.reason, "timeout");
-  assert.equal(end.winnerId, "b0"); // 血量相同按编号
-  assert.equal(e.stats.b0.score, RULES.score.survive);
+  assert.equal(end.winnerId, null); // 时限到仍有多辆存活：平局，不挑胜者
+  assert.equal(end.winnerName, null);
+  assert.equal(e.stats.b0.score, 0);
+  for (const t of e.tanks) {
+    assert.equal(e.stats[t.id].roundsDrawn, 1);
+    assert.equal(e.stats[t.id].roundsWon, 0);
+    assert.equal(e.stats[t.id].roundsLost, 0);
+  }
   assert.equal(e.phase, "finished");
   assert.ok(e.events.some((ev) => ev.type === "matchEnd"));
   e.step(DT, []);
@@ -133,7 +139,7 @@ test("回合超时结算、胜者奖励、回合上限与等待/手动开下一�
   assert.equal(e2.phase, "intermission");
   assert.equal(e2.lastRoundEnd.reason, "timeout");
   const endSnapshot = e2.snapshot();
-  assert.equal(endSnapshot.lastRoundEnd.winnerId, "b0");
+  assert.equal(endSnapshot.lastRoundEnd.winnerId, null);
   for (let i = 0; i < Math.ceil(RULES.round.intermission * RULES.tickRate) + 2; i++) e2.step(DT, []);
   assert.equal(e2.round, 1);
   assert.equal(e2.phase, "waiting");
@@ -230,10 +236,10 @@ test("可调参数：裁剪/步进/缺省，改后只影响下一回合且所有
   assert.equal(r.bullet.damage, 35); // 33 按 step 5 取整
   assert.equal(r.tank.maxHp, 240);
   assert.equal(r.bullet.speed, 600);
-  assert.equal(r.tank.turnSpeed, 1.2); // 非法值回退默认
+  assert.equal(r.tank.turnSpeed, 2.3); // 非法值回退默认
   assert.equal(tuningValues(r).speed, 320);
   r.tank.speed = 1;
-  assert.equal(RULES.tank.speed, 95); // 默认常量不受影响
+  assert.equal(RULES.tank.speed, 145); // 默认常量不受影响
 
   const e = new GameEngine({ bots: makeBots(2), autoStart: false });
   e.configure({ rules: makeRules({ speed: 300, fireCooldown: 0.2, damage: 35, maxHp: 240 }), walls: generateMap(12345).walls, mapSeed: 12345 });
@@ -252,6 +258,8 @@ test("可调参数：裁剪/步进/缺省，改后只影响下一回合且所有
   const fast = new GameEngine({ bots: makeBots(2), rules: makeRules({ speed: 300 }) });
   const base = new GameEngine({ bots: makeBots(2) });
   const fast2 = new GameEngine({ bots: makeBots(2), rules: makeRules({ fireCooldown: 0.2 }) });
+  const startFast = { x: fast.tanks[0].x, y: fast.tanks[0].y };
+  const startBase = { x: base.tanks[0].x, y: base.tanks[0].y };
   for (let i = 0; i < 12; i++) {
     fast.step(DT, [{ throttle: 1, turn: 0, turret: 0, fire: false }, idle]);
     base.step(DT, [{ throttle: 1, turn: 0, turret: 0, fire: false }, idle]);
@@ -261,9 +269,9 @@ test("可调参数：裁剪/步进/缺省，改后只影响下一回合且所有
     fast2.step(DT, [{ throttle: 0, turn: 0, turret: 0, fire: true }, idle]);
     fastShots += fast2.events.filter((ev) => ev.type === "shot" && ev.ownerId === "b0").length;
   }
-  const df = Math.hypot(fast.tanks[0].x - 140, fast.tanks[0].y - 140);
-  const db = Math.hypot(base.tanks[0].x - 140, base.tanks[0].y - 140);
-  assert.ok(Math.abs(df / db - 300 / 95) < 0.02);
+  const df = Math.hypot(fast.tanks[0].x - startFast.x, fast.tanks[0].y - startFast.y);
+  const db = Math.hypot(base.tanks[0].x - startBase.x, base.tanks[0].y - startBase.y);
+  assert.ok(Math.abs(df / db - 300 / 145) < 0.02);
   assert.equal(fastShots, 10); // 2 秒 / 0.2 秒间隔
   // 同一对局里所有坦克读到同一套规则
   assert.equal(fast.observationFor(0).rules.tank.speed, fast.observationFor(1).rules.tank.speed);
@@ -328,22 +336,25 @@ test("同帧互杀为平局，伤害只计实际扣血，每个事件只结算�
   assert.equal(e.stats.b1.score, 60);
 });
 
-test("超时只比较本回合命中，45 秒及 1.5 秒间隔精确到帧", () => {
+test("30 秒超时一律平局（不再比较命中/血量/编号），连开间隔精确到帧", () => {
   const e = new GameEngine({bots:makeBots(2)});
   e.stats.b1.hits = 99;
-  for (let i=0;i<2700;i++) e.step(DT);
-  assert.equal(e.lastRoundEnd.winnerId, "b0");
+  for (let i=0;i<1800;i++) e.step(DT);
+  assert.equal(e.lastRoundEnd.reason, "timeout");
+  assert.equal(e.lastRoundEnd.winnerId, null);
+  assert.equal(e.stats.b0.score, 0);
   for (let i=0;i<90;i++) e.step(DT);
   assert.equal(e.phase,"waiting");
-  assert.equal(e.tick,2790);
+  assert.equal(e.tick,1890);
   e.startRound();
   e.tanks[1].roundHits = 1;
   e.roundTime = RULES.round.timeLimit-DT;
   e.step(DT);
-  assert.equal(e.lastRoundEnd.winnerId,"b1");
+  assert.equal(e.lastRoundEnd.reason, "timeout");
+  assert.equal(e.lastRoundEnd.winnerId, null);
 });
 
-test("重合车体和贴边挤压能分离，冷却 1 秒正好 60 帧", () => {
+test("重合车体和贴边挤压能分离，冷却 0.55 秒精确到帧", () => {
   const e = new GameEngine({bots:makeBots(2), rules: makeRules({ bounces: 0 })}); // 关掉反弹，避免子弹折返误伤影响冷却计数
   for (const t of e.tanks) Object.assign(t,{x:16,y:250,angle:Math.PI});
   const shots = [];
@@ -351,7 +362,7 @@ test("重合车体和贴边挤压能分离，冷却 1 秒正好 60 帧", () => {
     e.step(DT,[{fire:true},idle]);
     if (e.events.some(v=>v.type==="shot")) shots.push(i);
   }
-  assert.deepEqual(shots,[0,60,120]);
+  assert.deepEqual(shots,[0,33,66,99]);
   assert.ok(e.tanks[1].x-e.tanks[0].x >= 31.999);
 });
 
@@ -417,8 +428,9 @@ test("手动结束回合与可调回合时限", () => {
   assert.equal(e.endRound("manual"), true);
   assert.equal(e.phase, "finished");
   assert.equal(e.lastRoundEnd.reason, "manual");
-  assert.equal(e.lastRoundEnd.winnerId, "b1"); // 按当前血量判胜
-  assert.equal(e.stats.b1.score, 100);
+  assert.equal(e.lastRoundEnd.winnerId, null); // 手动结束时多辆存活：平局
+  assert.equal(e.lastRoundEnd.winnerName, null);
+  assert.equal(e.stats.b1.score, 0);
   assert.equal(e.endRound("manual"), false);
 
   const idleEngine = new GameEngine({ bots: makeBots(2), autoStart: false });
@@ -429,13 +441,14 @@ test("手动结束回合与可调回合时限", () => {
   for (let i = 0; i < 15 * RULES.tickRate; i++) e2.step(DT, [idle, idle]);
   assert.equal(e2.phase, "intermission");
   assert.equal(e2.lastRoundEnd.reason, "timeout");
+  assert.equal(e2.lastRoundEnd.winnerId, null);
   assert.ok(Math.abs(e2.roundTime - 15) < 1e-6);
 });
 
 test("参数表包含反弹次数、子弹射程与回合时限", () => {
   assert.equal(TUNING.bounces.default, 3);
   assert.equal(TUNING.range.default, 1600);
-  assert.equal(TUNING.timeLimit.default, 45);
+  assert.equal(TUNING.timeLimit.default, 30);
   const r = makeRules({ bounces: 99, range: 50, timeLimit: 1000 });
   assert.equal(r.bullet.bounces, 6);
   assert.equal(r.bullet.range, 200);
@@ -443,7 +456,7 @@ test("参数表包含反弹次数、子弹射程与回合时限", () => {
   const d = makeRules();
   assert.equal(d.bullet.bounces, 3);
   assert.equal(d.bullet.range, 1600);
-  assert.equal(d.round.timeLimit, 45);
+  assert.equal(d.round.timeLimit, 30);
   assert.equal("life" in d.bullet, false);
 });
 
@@ -461,4 +474,33 @@ test("连开间隔由宿主设置，正在进行的回合和倒计时不受影�
   assert.equal(game.phase, "intermission");
   game.step(DT);
   assert.equal(game.phase, "waiting");
+});
+
+test("四人出生位随机换角：每回合用满四角且模型位置不固定；平局计入平局数", () => {
+  const e = new GameEngine({ bots: makeBots(4), mapSeed: 777 });
+  const corners = new Set(["130,130", "770,130", "770,770", "130,770"]);
+  const visited = Array.from({ length: 4 }, () => new Set());
+  for (let r = 1; r <= 12; r++) {
+    if (r > 1) {
+      assert.equal(e.endRound("manual"), true);
+      for (let i = 0; i < 100 && e.phase !== "waiting"; i++) e.step(DT, []);
+      assert.equal(e.startRound(), true);
+    }
+    const start = e.events.find((ev) => ev.type === "roundStart");
+    assert.ok(start, "应有 roundStart");
+    const seen = new Set();
+    for (const s of start.spawns) {
+      const key = Math.round(s.x) + "," + Math.round(s.y);
+      assert.ok(corners.has(key), "4 人必须出生在四个角：" + key);
+      seen.add(key);
+      visited[Number(s.id.slice(1))].add(key);
+    }
+    assert.equal(seen.size, 4, "每回合四个角各一辆");
+  }
+  for (const set of visited) assert.ok(set.size >= 2, "模型不应固定在同一角");
+  for (const t of e.tanks) {
+    assert.equal(e.stats[t.id].roundsDrawn, 11); // 前 11 回合手动结束，第 12 回合仍在进行
+    assert.equal(e.stats[t.id].roundsWon, 0);
+    assert.equal(e.stats[t.id].roundsLost, 0);
+  }
 });

@@ -1,4 +1,4 @@
-let W = 1400, H = 900;
+let W = 900, H = 900;
 const TAU = Math.PI * 2;
 
 const canvas = document.getElementById("arena");
@@ -20,6 +20,20 @@ const mapModeLabel = document.getElementById("mapModeLabel");
 const applyHint = document.getElementById("applyHint");
 const resetRulesBtn = document.getElementById("resetRulesBtn");
 const tunablesEl = document.getElementById("tunables");
+const scoreboardEl = document.getElementById("scoreboard");
+const scoreRoundEl = document.getElementById("scoreRound");
+const historyListEl = document.getElementById("historyList");
+const historyRefreshBtn = document.getElementById("historyRefreshBtn");
+const replayToolsEl = document.getElementById("replayTools");
+const replayNoticeEl = document.getElementById("replayNotice");
+const replayAgainBtn = document.getElementById("replayAgainBtn");
+const replayExitBtn = document.getElementById("replayExitBtn");
+
+let replay = null;
+let replayMode = false;
+let historyEntries = [];
+let historyTimer = null;
+let lastScoreboardHtml = "";
 
 let viewScale = 1;
 function fit() {
@@ -121,6 +135,18 @@ function winnerTitle(roundEnd) {
 }
 
 function updateOverlay() {
+  if (replayMode && replay) {
+    if (replay.finished) {
+      const rec = replay.record;
+      setCard(
+        `<div class="ov-kicker">历史回放 · ROUND ${rec.round} 结束</div>${winnerTitle(rec.roundEnd)}<div class="ov-sub">${replayReasonLabel(rec)} · ${Number(rec.roundTime).toFixed(1)}s · 右侧「返回实时」回到对局</div>`,
+        true
+      );
+    } else {
+      setCard("", false);
+    }
+    return;
+  }
   if (!state) {
     setCard(`<div class="ov-kicker">AI 坦克激荡</div><div class="ov-title">正在连接对局…</div>`, true);
     return;
@@ -205,7 +231,9 @@ function updateChips() {
 function updateStatus() {
   let text;
   let cls = "ok";
-  if (!connected) {
+  if (replayMode && replay) {
+    text = `◀ 历史回放 · ROUND #${replay.record.round} · ${replayReasonLabel(replay.record)} · ${Number(replay.record.roundTime).toFixed(1)}s · 点击右侧「返回实时」退出`;
+  } else if (!connected) {
     text = selfIdle ? "连接已关闭" : "● 连接断开，正在重连…";
     cls = "warn";
   } else if (!state) {
@@ -235,11 +263,14 @@ function renderHeader() {
   if (!state) return;
   const tm = formatTime(state.roundTime || 0);
   if (tm !== lastTimerText) { timerEl.textContent = tm; lastTimerText = tm; }
-  const rl = state.phase === "idle"
+  const rl = replayMode && state.phase === "replay"
+    ? `${W / 100}×${H / 100} · 历史回放 · ROUND #${state.round} · 地图 ${seedLabel(state.mapSeed)}`
+    : state.phase === "idle"
     ? `${W / 100}×${H / 100} · 待开始 · 地图 ${seedLabel(state.mapSeed)}`
     : `${W / 100}×${H / 100} · ROUND #${state.round} · 地图 ${seedLabel(state.mapSeed)}`;
   if (rl !== lastRoundText) { roundLabelEl.textContent = rl; lastRoundText = rl; }
   updateChips();
+  renderScoreboard();
 }
 
 // ---------- 控制面板 ----------
@@ -357,6 +388,19 @@ function syncTunables() {
 function syncControls() {
   if (posting || !state || !state.settings) return;
   const s = state.settings;
+  if (replayMode) {
+    startBtn.textContent = "历史回放中…";
+    startBtn.disabled = true;
+    endBtn.disabled = true;
+    autoToggle.disabled = true;
+    fixedMapToggle.disabled = true;
+    resetRulesBtn.disabled = true;
+    for (const { range, number } of tuneInputs.values()) { range.disabled = true; number.disabled = true; }
+    return;
+  }
+  autoToggle.disabled = false;
+  fixedMapToggle.disabled = false;
+  for (const { range, number } of tuneInputs.values()) { range.disabled = false; number.disabled = false; }
   autoToggle.checked = !!s.auto;
   fixedMapToggle.checked = !!s.fixedMap;
   if (state.phase === "idle") { startBtn.textContent = "开始"; startBtn.disabled = false; }
@@ -500,6 +544,7 @@ function ingest(s) {
   if (s.phase === "playing" && prev && prev.phase !== "playing") lastRoundEnd = null;
   if (s.phase === "playing") lastMatchEnd = null;
 
+  if (events.some((e) => e.type === "roundEnd")) scheduleHistoryRefresh();
   renderHeader();
   syncControls();
   updateOverlay();
@@ -756,6 +801,7 @@ let lastFrame = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - lastFrame) / 1000);
   lastFrame = now;
+  if (replayMode && replay) advanceReplay(now);
   const k = 1 - Math.exp(-dt * 26);
   for (const [, v] of tankVis) {
     v.x += (v.tx - v.x) * k;
@@ -787,6 +833,237 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
+// ---------- 计分板 / 历史回放 / 导出 MP4 ----------
+function renderScoreboard() {
+  if (!state) return;
+  if (scoreRoundEl) scoreRoundEl.textContent = replayMode ? `回放 #${state.round}` : `${state.round} 回合`;
+  const rows = state.tanks.map((t) => {
+    const won = t.roundWins ?? t.roundsWon ?? 0;
+    const drawn = t.roundsDrawn ?? 0;
+    const lost = t.roundsLost ?? 0;
+    return `<div class="score-row" style="--c:${esc(t.color || "#111")}">
+      <span class="sdot"></span><span class="sname">${esc(t.name)}</span>
+      <span class="wdl"><span><b>${won}</b>胜</span><span><b>${drawn}</b>平</span><span><b>${lost}</b>负</span></span>
+    </div>`;
+  }).join("");
+  if (rows !== lastScoreboardHtml) {
+    lastScoreboardHtml = rows;
+    scoreboardEl.innerHTML = rows || '<div class="hint">暂无选手</div>';
+  }
+}
+
+const REASON_LABELS = { elimination: "淘汰", timeout: "超时 · 平局", draw: "平局", manual: "手动结束 · 平局" };
+function replayReasonLabel(rec) {
+  const re = rec && rec.roundEnd || {};
+  return REASON_LABELS[re.reason] || re.reason || "平局";
+}
+function replayEntryLabel(entry) {
+  if (entry.winnerName) return `${entry.winnerName} 胜`;
+  return REASON_LABELS[entry.reason] || "平局";
+}
+function setReplayNote(text, hidden = false) {
+  if (!replayNoticeEl) return;
+  replayNoticeEl.textContent = text || "";
+  replayNoticeEl.hidden = hidden || !text;
+}
+function fmtHistoryTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+function historyKey(entry) { return `${entry.matchId}|${entry.file}`; }
+
+function renderHistory() {
+  if (!historyEntries.length) {
+    historyListEl.innerHTML = '<div class="hint">暂无历史记录；打一局后这里会出现可回放的对战。</div>';
+    return;
+  }
+  historyListEl.innerHTML = "";
+  for (const entry of historyEntries) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "history-item" + (entry.replayable ? "" : " legacy") + (replay && replay.entry && historyKey(replay.entry) === historyKey(entry) ? " active" : "");
+    btn.dataset.key = historyKey(entry);
+    btn.innerHTML = `<span class="hi-top">
+        <span class="hi-round">ROUND #${entry.round}</span>
+        <span>${esc(fmtHistoryTime(entry.startedAt))}</span>
+        <span class="hi-badge${entry.replayable ? " live" : ""}">${entry.replayable ? "可回放" : "仅记录"}</span>
+      </span>
+      <span class="hi-title">${esc(replayEntryLabel(entry))} <span style="font-weight:500;color:#6b7280">· ${Number(entry.roundTime).toFixed(1)}s</span></span>
+      <span class="hi-meta">${esc((entry.players || []).map((p) => p.name).join(" / "))}</span>`;
+    btn.addEventListener("click", () => openReplay(entry));
+    historyListEl.appendChild(btn);
+  }
+}
+
+let historyRequestSeq = 0;
+async function loadHistory() {
+  const seq = ++historyRequestSeq;
+  try {
+    const res = await fetch("/api/history?limit=40", { cache: "no-store" });
+    const data = await res.json();
+    if (seq !== historyRequestSeq) return;
+    if (!res.ok) throw new Error(data.error || "加载历史失败");
+    historyEntries = Array.isArray(data.entries) ? data.entries : [];
+    renderHistory();
+  } catch (err) {
+    if (seq !== historyRequestSeq) return;
+    historyListEl.innerHTML = '<div class="hint">历史记录加载失败：' + esc(err && err.message ? err.message : err) + "</div>";
+  }
+}
+function scheduleHistoryRefresh() {
+  clearTimeout(historyTimer);
+  historyTimer = setTimeout(() => { if (!replayMode) loadHistory(); }, 650);
+}
+
+function makeReplayState(frameData) {
+  const rec = replay.record;
+  const tanks = rec.tanks.map((t, i) => {
+    const k = frameData.tks[i] || [t.x, t.y, t.angle, t.turretAngle, t.alive ? 1 : 0, t.hp];
+    const ts = t.totalStats || {};
+    return {
+      id: t.id, name: t.name, color: t.color, index: i,
+      x: k[0], y: k[1], angle: k[2], turretAngle: k[3],
+      turretWorld: k[2] + k[3],
+      alive: !!k[4], hp: k[5], maxHp: rec.rules.tank.maxHp, radius: rec.rules.tank.radius,
+      score: ts.score ?? 0, kills: ts.kills ?? 0,
+      roundWins: ts.roundsWon ?? 0, roundsDrawn: ts.roundsDrawn ?? 0, roundsLost: ts.roundsLost ?? 0,
+      hits: ts.hits ?? 0, damage: ts.damage ?? 0,
+    };
+  });
+  const bullets = (frameData.bs || []).map((b, j) => ({
+    id: "replay-" + j, x: b[0], y: b[1], vx: b[2], vy: b[3],
+    bouncesLeft: b[4] ? 0 : rec.rules.bullet.bounces,
+    traveled: 0, range: rec.rules.bullet.range, ownerId: null,
+  }));
+  return {
+    tick: replay.idx, time: frameData.t, round: rec.round, phase: "replay",
+    roundTime: frameData.t, phaseTime: 0,
+    timeLimit: rec.timeLimit || rec.rules.round.timeLimit,
+    arena: { width: rec.rules.width, height: rec.rules.height },
+    walls: rec.walls, rules: rec.rules, mapSeed: rec.mapSeed,
+    tanks, bullets,
+    scores: Object.fromEntries(tanks.map((t) => [t.id, t.score])),
+    lastRoundEnd: null, events: [], bots: [],
+    settings: state ? state.settings : undefined, roundLimit: 0,
+  };
+}
+
+function applyReplayFrame(reset) {
+  if (!replay) return;
+  const f = replay.frames[replay.idx];
+  if (!f) return;
+  const ns = makeReplayState(f);
+  state = ns;
+  if (ns.arena.width !== W || ns.arena.height !== H) {
+    W = ns.arena.width; H = ns.arena.height; fit();
+  }
+  for (const t of ns.tanks) {
+    let v = tankVis.get(t.id);
+    if (!v) {
+      v = { x: t.x, y: t.y, angle: t.angle, turretAngle: t.turretAngle, tx: t.x, ty: t.y, ta: t.angle, tt: t.turretAngle };
+      tankVis.set(t.id, v);
+    }
+    if (reset) { v.x = t.x; v.y = t.y; v.angle = t.angle; v.turretAngle = t.turretAngle; }
+    v.tx = t.x; v.ty = t.y; v.ta = t.angle; v.tt = t.turretAngle;
+  }
+  for (const id of [...tankVis.keys()]) if (!ns.tanks.some((t) => t.id === id)) tankVis.delete(id);
+  bulletVis.clear();
+  for (const b of ns.bullets) {
+    bulletVis.set(b.id, { bounced: b.bouncesLeft < ns.rules.bullet.bounces, x: b.x, y: b.y, tx: b.x, ty: b.y, vx: b.vx, vy: b.vy });
+  }
+  fx.length = 0;
+  bankHits = [];
+  banner = null;
+  lastRoundEnd = null;
+  lastMatchEnd = null;
+  renderHeader();
+  renderScoreboard();
+  updateOverlay();
+}
+
+function advanceReplay(now) {
+  if (!replay || !replay.playing) return;
+  const elapsed = (now - replay.startWall) / 1000;
+  if (elapsed < 0) {
+    if (replay.idx !== 0) { replay.idx = 0; applyReplayFrame(true); }
+    return;
+  }
+  const idx = Math.min(replay.frames.length - 1, Math.floor(elapsed * replay.fps));
+  if (idx !== replay.idx) {
+    replay.idx = idx;
+    applyReplayFrame(false);
+  }
+  const total = replay.frames.length / replay.fps + 0.1;
+  if (elapsed >= total) {
+    replay.playing = false;
+    replay.finished = true;
+    updateOverlay();
+    renderScoreboard();
+  }
+}
+
+function restartReplay(leadMs = 0) {
+  if (!replay) return;
+  replay.idx = 0;
+  replay.finished = false;
+  replay.playing = true;
+  replay.startWall = performance.now() + leadMs;
+  applyReplayFrame(true);
+  updateOverlay();
+}
+
+async function openReplay(entry) {
+  setReplayNote(`加载历史回合 ROUND #${entry.round}…`);
+  try {
+    const res = await fetch(`/api/history/round?matchId=${encodeURIComponent(entry.matchId)}&file=${encodeURIComponent(entry.file)}`, { cache: "no-store" });
+    const rec = await res.json();
+    if (!res.ok) throw new Error(rec.error || "历史回合不存在");
+    if (!rec.replay || !Array.isArray(rec.replay.frames) || rec.replay.frames.length < 2) {
+      setReplayNote("该记录是旧版本保存的，只有结果/事件、没有逐帧数据，无法还原动画。新产生的对局都会自动录制，可点击回放。");
+      return;
+    }
+    replay = {
+      entry, record: rec, frames: rec.replay.frames,
+      fps: Number(rec.replay.fps) || (Number(rec.replay.tickRate) / Number(rec.replay.everyTicks || 3)) || 20,
+      idx: 0, playing: true, finished: false, startWall: performance.now(),
+    };
+    replayMode = true;
+    replayToolsEl.hidden = false;
+    setReplayNote(`历史回放 · ROUND #${rec.round} · ${replayReasonLabel(rec)} · ${Number(rec.roundTime).toFixed(1)}s`);
+    renderHistory();
+    applyReplayFrame(true);
+    syncControls();
+    updateStatus();
+  } catch (err) {
+    setReplayNote("打开历史回放失败：" + (err && err.message ? err.message : err));
+  }
+}
+
+async function exitReplay() {
+  replayMode = false;
+  replay = null;
+  replayToolsEl.hidden = true;
+  setReplayNote("", true);
+  renderHistory();
+  try {
+    const res = await fetch("/api/state", { cache: "no-store" });
+    const s = await res.json();
+    ingest(s);
+  } catch (err) {
+    showHintError("返回实时失败：" + (err && err.message ? err.message : err));
+  }
+  syncControls();
+  updateOverlay();
+  updateStatus();
+  loadHistory();
+}
+
+historyRefreshBtn.addEventListener("click", () => loadHistory());
+replayAgainBtn.addEventListener("click", () => { if (replay) restartReplay(); });
+replayExitBtn.addEventListener("click", () => exitReplay());
+
 // ---------- 连接 ----------
 function connect() {
   const es = new EventSource("/api/stream");
@@ -796,10 +1073,12 @@ function connect() {
     let s;
     try { s = JSON.parse(e.data); } catch { return; }
     connected = true;
+    if (replayMode) return;
     ingest(s);
   };
 }
 window.addEventListener("beforeunload", () => { selfIdle = true; });
 connect();
+loadHistory();
 updateOverlay();
 updateStatus();

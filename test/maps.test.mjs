@@ -13,8 +13,10 @@ function key(w) {
   return (a < b ? a + "|" + b : b + "|" + a) + "|" + w.t;
 }
 
-test("默认地图与出生点合法", () => {
-  assert.equal(DEFAULT_WALLS.length, 24);
+test("默认地图与出生点合法（正方形 900×900）", () => {
+  assert.equal(ARENA.width, 900);
+  assert.equal(ARENA.height, 900);
+  assert.equal(DEFAULT_WALLS.length, 25);
   assert.equal(validateMap(DEFAULT_WALLS).ok, true, JSON.stringify(validateMap(DEFAULT_WALLS)));
   assert.equal(SPAWN_SLOTS.length, 8);
   assert.equal(generateMap(0).walls, DEFAULT_WALLS);
@@ -36,7 +38,7 @@ test("随机地图：合法、不对称、可复现、斜向/折线/粗细丰富
     assert.equal(JSON.stringify(generateMap(seed)), JSON.stringify(m)); // 同 seed 可复现
     const v = validateMap(m.walls, { generated: true });
     assert.equal(v.ok, true, `seed ${seed}: ${v.reason}`);
-    assert.ok(m.walls.length >= 28 && m.walls.length <= 44, `seed ${seed} 墙数 ${m.walls.length}`);
+    assert.ok(m.walls.length >= 14 && m.walls.length <= 36, `seed ${seed} 墙数 ${m.walls.length}`);
     counts.add(m.walls.length);
     const keys = new Set(m.walls.map(key));
     let diag = false;
@@ -58,11 +60,10 @@ test("随机地图：合法、不对称、可复现、斜向/折线/粗细丰富
       if (rel > 15 * Math.PI / 180 && rel < 75 * Math.PI / 180) slantLen += len;
       if (Math.abs(dx) > 1 && Math.abs(dy) > 1) diag = true;
     }
-    assert.ok(Math.min(...quad) >= 300, `seed ${seed} 有象限墙体过少`);
+    assert.ok(Math.min(...quad) >= 150, `seed ${seed} 有象限墙体过少`);
     assert.ok(slantLen / totalLen >= 0.35, `seed ${seed} 斜向反弹面不足`);
     if (!symmetric) asymmetric++;
     if (diag) withDiagonal++;
-    // 是否有共享端点的折线结构（L/U/之字/丁字/十字）
     const ends = new Map();
     for (const w of m.walls) {
       for (const p of [`${Math.round(w.x1 * 10)},${Math.round(w.y1 * 10)}`, `${Math.round(w.x2 * 10)},${Math.round(w.y2 * 10)}`]) {
@@ -82,35 +83,30 @@ test("随机地图：合法、不对称、可复现、斜向/折线/粗细丰富
 
 test("validateMap 会拒绝越界、重叠/交叉与堵住出生点的地图", () => {
   const base = [
-    { x1: 300, y1: 300, x2: 420, y2: 300, t: 16 },
-    { x1: 500, y1: 120, x2: 500, y2: 220, t: 16 },
-    { x1: 880, y1: 420, x2: 990, y2: 480, t: 16 },
-    { x1: 400, y1: 520, x2: 520, y2: 560, t: 16 },
+    { x1: 240, y1: 240, x2: 340, y2: 240, t: 16 },
+    { x1: 520, y1: 160, x2: 520, y2: 250, t: 16 },
+    { x1: 600, y1: 520, x2: 700, y2: 520, t: 16 },
+    { x1: 350, y1: 600, x2: 460, y2: 600, t: 16 },
   ];
   assert.equal(validateMap([]).ok, false);
   assert.equal(validateMap(base).ok, true, JSON.stringify(validateMap(base)));
-  // 越界
   const oob = base.map((w) => ({ ...w }));
   oob[0].x1 = 4;
   assert.equal(validateMap(oob).ok, false);
-  // 交叉重叠
   const cross = base.map((w) => ({ ...w }));
-  cross.push({ x1: 330, y1: 260, x2: 330, y2: 340, t: 16 });
+  cross.push({ x1: 290, y1: 200, x2: 290, y2: 280, t: 16 });
   assert.equal(validateMap(cross).ok, false);
-  // 堵住出生点 (140,140)
   const spawnBlocked = base.map((w) => ({ ...w }));
-  spawnBlocked.push({ x1: 80, y1: 140, x2: 180, y2: 140, t: 16 });
+  spawnBlocked.push({ x1: 70, y1: 130, x2: 190, y2: 130, t: 16 });
   assert.equal(validateMap(spawnBlocked).ok, false);
-  // 过细
   const thin = base.map((w) => ({ ...w }));
   thin[0].t = 6;
   assert.equal(validateMap(thin).ok, false);
-  assert.equal(ARENA.width, 1400);
-  assert.equal(ARENA.height, 900);
+  assert.equal(ARENA.width, ARENA.height);
 });
 
 test("1000 个 seed 都通过加强校验，无回退，出生区及中心可起步", async (t) => {
-  const { distPointSegment, CX, CY } = await import("../maps.mjs");
+  const { CX, CY } = await import("../maps.mjs");
   let elapsed = 0;
   for (let seed = 0; seed <= 1000; seed++) {
     const start = performance.now();
@@ -120,54 +116,53 @@ test("1000 个 seed 都通过加强校验，无回退，出生区及中心可起
     const v = validateMap(m.walls, { generated: seed !== 0 });
     assert.ok(v.ok, `seed ${seed}: ${v.reason}`);
     assert.ok(v.freeRatio >= 0.76 && v.freeRatio <= 0.93);
-    if (seed) assert.ok(v.freeRatio <= 0.825, `seed ${seed} 过空`);
-    assert.ok(v.maxDepth <= 40 && v.maxRoute <= 1070);
+    if (seed) assert.ok(v.freeRatio <= 0.90, `seed ${seed} 过空`);
+    assert.ok(v.maxDepth <= 40 && v.maxRoute <= 900);
     for (const w of m.walls) {
-      assert.ok(distPointSegment(CX, CY, w) >= 70 + w.t/2);
-      for (const s of SPAWN_SLOTS) assert.ok(distPointSegment(s.x, s.y, w) >= 80 + w.t/2);
+      assert.ok(distPointSegment(CX, CY, w) >= 64 + w.t / 2);
+      for (const s of SPAWN_SLOTS) assert.ok(distPointSegment(s.x, s.y, w) >= 60 + w.t / 2);
     }
   }
   t.diagnostic(`生成耗时 ${elapsed.toFixed(0)} ms（不含复验）`);
 });
 
-test("拒绝深 U、窄缝、封闭环、中央堵塞和非法线段", () => {
-  const wall = (x1,y1,x2,y2) => ({x1,y1,x2,y2,t:16});
-  const u = [wall(260,200,360,200),wall(260,200,260,340),wall(360,200,360,340)];
-  const extra = wall(750,200,750,350);
-  assert.match(validateMap([...u,extra]).reason, /口袋/);
-  assert.match(validateMap([...u,wall(400,200,400,350)]).reason, /过近/);
-  assert.match(validateMap([...u,wall(650,450,750,450)]).reason, /中央/);
-  assert.equal(validateMap([...u,null]).ok, false);
-  // 正十二边形无尖角，也没有三段深 U，必须由全场洪泛发现内圈。
-  const pts = Array.from({length:12}, (_,i) => [420+160*Math.cos(i*Math.PI/6),350+160*Math.sin(i*Math.PI/6)]);
-  const ring = pts.map((p,i) => wall(...p,...pts[(i+1)%12]));
+test("拒绝深 U、窄缝、中央堵塞和非法线段", () => {
+  const wall = (x1, y1, x2, y2) => ({ x1, y1, x2, y2, t: 16 });
+  const u = [wall(260, 180, 360, 180), wall(260, 180, 260, 300), wall(360, 180, 360, 300)];
+  const extra = wall(650, 180, 650, 300);
+  assert.match(validateMap([...u, extra]).reason, /口袋/);
+  assert.match(validateMap([...u, wall(400, 180, 400, 280)]).reason, /过近/);
+  assert.match(validateMap([...u, wall(500, 420, 600, 420)]).reason, /中央/);
+  assert.equal(validateMap([...u, null]).ok, false);
+  const pts = Array.from({ length: 12 }, (_, i) => [450 + 160 * Math.cos(i * Math.PI / 6), 450 + 160 * Math.sin(i * Math.PI / 6)]);
+  const ring = pts.map((p, i) => wall(...p, ...pts[(i + 1) % 12]));
   assert.match(validateMap(ring).reason, /不连通|孤立/);
 });
 
 test("独立 5px 采样按真实车体半径复核全场连通", async () => {
   const { distPointSegment } = await import("../maps.mjs");
-  const width = ARENA.width/5+1, height = ARENA.height/5+1;
-  for (const seed of [0,1,7,42,777,20261223,0xffffffff]) {
+  const width = ARENA.width / 5 + 1, height = ARENA.height / 5 + 1;
+  for (const seed of [0, 1, 7, 42, 777, 20261223, 0xffffffff]) {
     const { walls } = generateMap(seed);
     const open = new Set();
-    for (let y = 4; y < height-4; y++) for (let x = 4; x < width-4; x++) {
-      if (walls.every(w => distPointSegment(x*5,y*5,w) >= 16 + w.t/2)) open.add(y*width+x);
+    for (let y = 4; y < height - 4; y++) for (let x = 4; x < width - 4; x++) {
+      if (walls.every(w => distPointSegment(x * 5, y * 5, w) >= 16 + w.t / 2)) open.add(y * width + x);
     }
-    const queue = [ARENA.height/10*width+ARENA.width/10];
+    const queue = [ARENA.height / 10 * width + ARENA.width / 10];
     assert.ok(open.delete(queue[0]));
     for (const p of queue) {
-      for (const d of [-1,1,width,-width,width-1,width+1,-width-1,-width+1]) {
-        if (open.delete(p+d)) queue.push(p+d);
+      for (const d of [-1, 1, width, -width, width - 1, width + 1, -width - 1, -width + 1]) {
+        if (open.delete(p + d)) queue.push(p + d);
       }
     }
-    assert.equal(open.size,0,`seed ${seed} 存在孤岛`);
+    assert.equal(open.size, 0, `seed ${seed} 存在孤岛`);
   }
 });
 
 test("随机地图校验：无斜向反弹面、墙体分布不均会被拒绝", () => {
   const base = [
-    { x1: 240, y1: 180, x2: 440, y2: 180, t: 16 },
-    { x1: 240, y1: 290, x2: 420, y2: 290, t: 16 },
+    { x1: 200, y1: 180, x2: 400, y2: 180, t: 16 },
+    { x1: 200, y1: 290, x2: 340, y2: 290, t: 16 },
   ];
   const axisOnly = [];
   for (const w of base) {
@@ -183,10 +178,9 @@ test("随机地图校验：无斜向反弹面、墙体分布不均会被拒绝",
   }
   assert.equal(validateMap(axisOnly).ok, true, JSON.stringify(validateMap(axisOnly)));
   assert.match(validateMap(axisOnly, { generated: true }).reason, /斜向反弹面不足/);
-  // 把右下象限两段墙缩到合计 60px（<300 的覆盖下限），应因分布不均被拒
   const uneven = axisOnly.map((w) => ({ ...w }));
   for (const w of uneven) {
-    if ((w.x1 + w.x2) / 2 > ARENA.width/2 && (w.y1 + w.y2) / 2 > ARENA.height/2) {
+    if ((w.x1 + w.x2) / 2 > ARENA.width / 2 && (w.y1 + w.y2) / 2 > ARENA.height / 2) {
       const x1 = Math.min(w.x1, w.x2);
       w.x1 = x1; w.x2 = x1 + 30;
     }
@@ -199,10 +193,10 @@ test("接头处取最严格净空，倒序排列不改变导航网格", () => {
   const result = validateMap(walls);
   assert.deepEqual(validateMap([...walls].reverse()), result);
   let free = 0;
-  for (let x = 20; x <= ARENA.width-20; x += 10) {
-    for (let y = 20; y <= ARENA.height-20; y += 10) {
-      if (walls.every(w => distPointSegment(x,y,w) >= 18 + w.t/2)) free++;
+  for (let x = 20; x <= ARENA.width - 20; x += 10) {
+    for (let y = 20; y <= ARENA.height - 20; y += 10) {
+      if (walls.every(w => distPointSegment(x, y, w) >= 18 + w.t / 2)) free++;
     }
   }
-  assert.equal(result.freeRatio, free / ((ARENA.width/10-3) * (ARENA.height/10-3)));
+  assert.equal(result.freeRatio, free / ((ARENA.width / 10 - 3) * (ARENA.height / 10 - 3)));
 });

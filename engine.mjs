@@ -16,21 +16,21 @@ export const RULES = Object.freeze({
   tank: Object.freeze({
     radius: 16,
     maxHp: 100,
-    speed: 95,          // px/s，throttle=1 时的前进速度
+    speed: 145,         // px/s，throttle=1 时的前进速度
     reverseFactor: 0.65, // 倒车速度比例
-    turnSpeed: 1.2,      // rad/s，turn=1 时车体角速度
-    turretSpeed: 1.4,    // rad/s，turret=1 时炮塔相对车体角速度
-    fireCooldown: 1,  // s，两发子弹最小间隔（所有坦克相同）
+    turnSpeed: 2.3,      // rad/s，turn=1 时车体角速度
+    turretSpeed: 2.8,    // rad/s，turret=1 时炮塔相对车体角速度
+    fireCooldown: 0.55, // s，两发子弹最小间隔（所有坦克相同）
   }),
   bullet: Object.freeze({
-    speed: 160,          // px/s
+    speed: 450,          // px/s
     radius: 4.5,
     damage: 100,         // 默认与坦克血量相同：一击必杀
     bounces: 3,          // 最多反弹次数（撞墙/边界反弹，用完后再撞墙即消失）
     range: 1600,         // 子弹总飞行距离上限（px），超出即消失
   }),
   round: Object.freeze({
-    timeLimit: 45,       // s，超时按剩余血量判胜
+    timeLimit: 30,       // s，超时且存活多辆时判平局（不按血量挑胜者）
     intermission: 1.5,     // s，回合间隔（自动连开倒计时）
   }),
   score: Object.freeze({
@@ -42,16 +42,16 @@ export const RULES = Object.freeze({
 
 // 允许宿主在界面/接口调整的参数（所有坦克共用；策略不能改）。target/prop 指向规则对象里的字段。
 const TUNABLES = {
-  speed:        { label: "移动速度", unit: "px/s",  min: 60,   max: 320, step: 5,    default: 95, target: "tank",   prop: "speed" },
-  turnSpeed:    { label: "车体转向", unit: "rad/s", min: 1,    max: 8,   step: 0.1,  default: 1.2, target: "tank",   prop: "turnSpeed" },
-  turretSpeed:  { label: "炮塔转速", unit: "rad/s", min: 1,    max: 10,  step: 0.1,  default: 1.4, target: "tank",   prop: "turretSpeed" },
-  fireCooldown: { label: "开火间隔", unit: "秒/发", min: 0.15, max: 2,   step: 0.05, default: 1, target: "tank",   prop: "fireCooldown" },
-  bulletSpeed:  { label: "子弹速度", unit: "px/s",  min: 120,  max: 900, step: 10,   default: 160, target: "bullet", prop: "speed" },
+  speed:        { label: "移动速度", unit: "px/s",  min: 60,   max: 320, step: 5,    default: 145, target: "tank",   prop: "speed" },
+  turnSpeed:    { label: "车体转向", unit: "rad/s", min: 1,    max: 8,   step: 0.1,  default: 2.3, target: "tank",   prop: "turnSpeed" },
+  turretSpeed:  { label: "炮塔转速", unit: "rad/s", min: 1,    max: 10,  step: 0.1,  default: 2.8, target: "tank",   prop: "turretSpeed" },
+  fireCooldown: { label: "开火间隔", unit: "秒/发", min: 0.15, max: 2,   step: 0.05, default: 0.55, target: "tank",   prop: "fireCooldown" },
+  bulletSpeed:  { label: "子弹速度", unit: "px/s",  min: 120,  max: 900, step: 10,   default: 450, target: "bullet", prop: "speed" },
   damage:       { label: "子弹伤害", unit: "",      min: 5,    max: 400, step: 5,    default: 100, target: "bullet", prop: "damage" },
   maxHp:        { label: "坦克血量", unit: "",      min: 40,   max: 400, step: 10,   default: 100, target: "tank",   prop: "maxHp" },
   bounces:      { label: "反弹次数", unit: "次",    min: 0,    max: 6,   step: 1,    default: 3,   target: "bullet", prop: "bounces" },
   range:        { label: "子弹射程", unit: "px",    min: 200,  max: 2400, step: 50,  default: 1600, target: "bullet", prop: "range" },
-  timeLimit:    { label: "回合时限", unit: "秒",    min: 10,   max: 300, step: 5,    default: 45,  target: "round",  prop: "timeLimit" },
+  timeLimit:    { label: "回合时限", unit: "秒",    min: 10,   max: 300, step: 5,    default: 30,  target: "round",  prop: "timeLimit" },
   intermission: { label: "连开间隔", unit: "秒",    min: 0.5,  max: 10,  step: 0.5,  default: 1.5, target: "round",  prop: "intermission" },
 };
 
@@ -156,10 +156,35 @@ export function sanitizeCommand(raw) {
   };
 }
 
-function spawnFor(index, count, round) {
-  const slot = Math.floor((((index + round - 1) % count) * SPAWN_SLOTS.length) / count);
-  const s = SPAWN_SLOTS[slot];
-  return { x: s.x, y: s.y, angle: s.angle };
+function spawnRng(mapSeed, round) {
+  let a = (Number(mapSeed) >>> 0) ^ Math.imul(Number(round) >>> 0, 0x9e3779b1) ^ 0xa5a5a5a5;
+  return function () {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// 每回合随机把出生位分配给坦克：4 人固定用四个角但随机换角；2/3 人随机角；5~8 人四角+随机边中点。
+function spawnForRound(count, round, mapSeed) {
+  const rng = spawnRng(mapSeed, round);
+  const corners = [0, 2, 4, 6];
+  const edges = [1, 3, 5, 7];
+  const shuffle = (arr) => {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  };
+  let slots;
+  if (count === 4) slots = [...corners];
+  else if (count === 2) slots = rng() < 0.5 ? [0, 4] : [2, 6];
+  else if (count === 3) slots = shuffle([...corners]).slice(0, 3);
+  else slots = [...corners, ...shuffle([...edges]).slice(0, Math.max(0, count - 4))];
+  shuffle(slots);
+  return slots.map((slot) => SPAWN_SLOTS[slot]);
 }
 
 // 圆 vs 胶囊（圆头线段墙）：最近点在中线上，按需要沿法线推出
@@ -218,7 +243,7 @@ export class GameEngine {
     if (new Set(this.tanks.map(t => t.id)).size !== bots.length) throw new Error("机器人 id 重复");
     this.stats = Object.create(null);
     for (const t of this.tanks) {
-      this.stats[t.id] = { score: 0, kills: 0, deaths: 0, damage: 0, hits: 0, roundsWon: 0 };
+      this.stats[t.id] = { score: 0, kills: 0, deaths: 0, damage: 0, hits: 0, roundsWon: 0, roundsDrawn: 0, roundsLost: 0 };
     }
     this.bullets = [];
     this.nextBulletId = 1;
@@ -256,8 +281,9 @@ export class GameEngine {
     this.roundTime = 0;
     this.phaseTime = 0;
     this.bullets = [];
+    const previewSpawns = spawnForRound(this.tanks.length, 1, this.mapSeed);
     for (const t of this.tanks) {
-      const s = spawnFor(t.index, this.tanks.length, 1);
+      const s = previewSpawns[t.index];
       t.x = s.x; t.y = s.y; t.angle = normAngle(s.angle); t.turretAngle = 0;
       t.maxHp = this.rules.tank.maxHp; t.hp = t.maxHp; t.alive = true;
       t.cooldown = 0; t.vx = 0; t.vy = 0;
@@ -277,8 +303,9 @@ export class GameEngine {
     this.bullets = [];
     this.events = [];
     const spawns = [];
+    const roundSpawns = spawnForRound(this.tanks.length, this.round, this.mapSeed);
     for (const t of this.tanks) {
-      const s = spawnFor(t.index, this.tanks.length, this.round);
+      const s = roundSpawns[t.index];
       t.x = s.x; t.y = s.y; t.angle = normAngle(s.angle);
       t.turretAngle = 0;
       t.maxHp = this.rules.tank.maxHp;
@@ -307,7 +334,7 @@ export class GameEngine {
     this.lastRoundEnd = null;
     this.events = [];
     for (const id of Object.keys(this.stats)) {
-      this.stats[id] = { score: 0, kills: 0, deaths: 0, damage: 0, hits: 0, roundsWon: 0 };
+      this.stats[id] = { score: 0, kills: 0, deaths: 0, damage: 0, hits: 0, roundsWon: 0, roundsDrawn: 0, roundsLost: 0 };
     }
     return this.startRound();
   }
@@ -487,12 +514,9 @@ export class GameEngine {
       if (alive.length === 1) { winner = alive[0]; reason = "elimination"; }
       else reason = "draw";
     } else if (this.roundTime + 1e-9 >= R.round.timeLimit) {
+      // 时限到仍有 ≥2 辆存活：没人赢，判平局（不再按血量/命中挑一个胜者）
       reason = "timeout";
-      winner = [...alive].sort((a, b) =>
-        b.hp - a.hp ||
-        b.roundHits - a.roundHits ||
-        a.index - b.index
-      )[0];
+      winner = null;
     }
 
     if (reason) this.#finishRound(reason, winner);
@@ -506,6 +530,9 @@ export class GameEngine {
     if (winner) {
       this.stats[winner.id].roundsWon += 1;
       this.stats[winner.id].score += R.score.survive;
+      for (const t of this.tanks) if (t !== winner) this.stats[t.id].roundsLost += 1;
+    } else {
+      for (const t of this.tanks) this.stats[t.id].roundsDrawn += 1;
     }
     const roundEndEvent = {
       type: "roundEnd", round: this.round, reason,
@@ -527,16 +554,13 @@ export class GameEngine {
     }
   }
 
-  // 手动结束当前回合：按当前血量 → 本回合命中数 → 编号 判胜（同超时判胜），reason 默认 "manual"。
+  // 手动结束当前回合：只有剩 1 辆存活才判胜，否则判平局（不再按血量/命中挑胜者）。
   endRound(reason = "manual") {
     if (this.phase !== "playing") return false;
     this.events = [];
     const alive = this.tanks.filter((t) => t.alive);
     let winner = null;
     if (alive.length === 1) winner = alive[0];
-    else if (alive.length > 1) {
-      winner = [...alive].sort((a, b) => b.hp - a.hp || b.roundHits - a.roundHits || a.index - b.index)[0];
-    }
     this.#finishRound(reason, winner);
     return true;
   }
@@ -607,6 +631,8 @@ export class GameEngine {
         score: this.stats[t.id].score,
         kills: this.stats[t.id].kills,
         roundWins: this.stats[t.id].roundsWon,
+        roundsDrawn: this.stats[t.id].roundsDrawn,
+        roundsLost: this.stats[t.id].roundsLost,
         hits: this.stats[t.id].hits,
         damage: this.stats[t.id].damage,
       })),

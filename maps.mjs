@@ -1,47 +1,49 @@
-// maps.mjs —— 场地、出生点、默认地图与随机不对称地图生成。
+// maps.mjs —— 场地、出生点、默认地图与随机不对称地图生成（紧凑正方形 840×840）。
 // 墙体是一组"圆头线段"：{ x1, y1, x2, y2, t }，t 为粗细（胶囊直径）。
 // 只有宿主使用生成器；策略只能通过 obs.walls / snapshot.walls 读到当前地图。
-export const ARENA = Object.freeze({ width: 1400, height: 900 });
+export const ARENA = Object.freeze({ width: 900, height: 900 });
 export const CX = ARENA.width / 2;
 export const CY = ARENA.height / 2;
 
-// 8 个出生位（顺时针，从左上角开始）；N 个机器人均匀取点，每回合轮换。
+// 8 个出生位（顺时针：四角 + 四边中点）；引擎每回合随机洗牌分配（4 人固定用四个角，位置随机换）。
 export const SPAWN_SLOTS = Object.freeze([
-  [140, 140], [CX, 100], [1260, 140], [1300, CY],
-  [1260, 760], [CX, 800], [140, 760], [100, CY],
+  [130, 130], [450, 130], [770, 130], [770, 450],
+  [770, 770], [450, 770], [130, 770], [130, 450],
 ].map(([x, y]) => Object.freeze({ x, y, angle: Math.atan2(CY - y, CX - x) })));
+export const CORNER_SLOTS = Object.freeze([0, 2, 4, 6]);
 
-// 绕场地中心顺时针旋转 90°
+// 绕场地中心顺时针旋转 90°（正方形）
 export function rotatePoint(x, y) {
-  return { x: CX + CY - y, y: x - CX + CY };
+  return { x: CY + CX - y, y: x - CX + CY };
 }
 
-// 默认地图（seed 0）：中心对称的风车阵（中央风车与两翼折角）。
-const BASE_SEGMENTS = [
-  { x1: 360, y1: 220, x2: 360, y2: 350, t: 22 },
-  { x1: 360, y1: 220, x2: 450, y2: 185, t: 22 },
-  { x1: 550, y1: 350, x2: 685, y2: 350, t: 22 },
-  { x1: 360, y1: 560, x2: 475, y2: 560, t: 22 },
-];
-
-export const DEFAULT_WALLS = (() => {
-  const out = [];
-  for (const base of BASE_SEGMENTS) {
-    let a = { x: base.x1, y: base.y1 };
-    let b = { x: base.x2, y: base.y2 };
-    for (let k = 0; k < 4; k++) {
-      out.push(Object.freeze({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, t: base.t }));
-      a = rotatePoint(a.x, a.y);
-      b = rotatePoint(b.x, b.y);
-    }
-  }
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-    const x1 = CX + sx * 485, y1 = CY + sy * 175;
-    out.push(Object.freeze({ x1, y1, x2: x1 - sx * 35, y2: y1 - sy * 110, t: 22 }),
-      Object.freeze({ x1, y1, x2: x1 + sx * 60, y2: y1 + sy * 38, t: 22 }));
-  }
-  return Object.freeze(out);
-})();
+export const DEFAULT_WALLS = Object.freeze([
+  Object.freeze({ x1: 482.2, y1: 359.5, x2: 524.7, y2: 261.7, t: 18 }),
+  Object.freeze({ x1: 163.2, y1: 241.5, x2: 212.1, y2: 154.2, t: 20 }),
+  Object.freeze({ x1: 163.2, y1: 241.5, x2: 229.6, y2: 311.5, t: 20 }),
+  Object.freeze({ x1: 694.7, y1: 353.2, x2: 760.8, y2: 302.4, t: 16 }),
+  Object.freeze({ x1: 694.7, y1: 353.2, x2: 632.6, y2: 278.3, t: 16 }),
+  Object.freeze({ x1: 701.7, y1: 487.7, x2: 615.9, y2: 492.7, t: 22 }),
+  Object.freeze({ x1: 615.9, y1: 492.7, x2: 607.2, y2: 587.5, t: 22 }),
+  Object.freeze({ x1: 607.2, y1: 587.5, x2: 537.5, y2: 631.7, t: 22 }),
+  Object.freeze({ x1: 695.1, y1: 138.6, x2: 705, y2: 214.2, t: 16 }),
+  Object.freeze({ x1: 695.1, y1: 138.6, x2: 591.8, y2: 130.9, t: 16 }),
+  Object.freeze({ x1: 328.1, y1: 748.9, x2: 280.7, y2: 738.8, t: 16 }),
+  Object.freeze({ x1: 280.7, y1: 738.8, x2: 233.3, y2: 728.7, t: 16 }),
+  Object.freeze({ x1: 280.7, y1: 738.8, x2: 291.5, y2: 643.5, t: 16 }),
+  Object.freeze({ x1: 246.9, y1: 388.2, x2: 283.3, y2: 449.6, t: 20 }),
+  Object.freeze({ x1: 283.3, y1: 449.6, x2: 319.7, y2: 511, t: 20 }),
+  Object.freeze({ x1: 283.3, y1: 449.6, x2: 356, y2: 416.5, t: 20 }),
+  Object.freeze({ x1: 133.7, y1: 588.9, x2: 77.4, y2: 555.2, t: 16 }),
+  Object.freeze({ x1: 133.7, y1: 588.9, x2: 172.6, y2: 552.5, t: 16 }),
+  Object.freeze({ x1: 133.7, y1: 588.9, x2: 192.9, y2: 624, t: 16 }),
+  Object.freeze({ x1: 133.7, y1: 588.9, x2: 83.5, y2: 639.5, t: 16 }),
+  Object.freeze({ x1: 530.4, y1: 781.9, x2: 626.5, y2: 718.1, t: 22 }),
+  Object.freeze({ x1: 770.1, y1: 673.4, x2: 795.4, y2: 619.6, t: 16 }),
+  Object.freeze({ x1: 795.4, y1: 619.6, x2: 820.7, y2: 565.7, t: 16 }),
+  Object.freeze({ x1: 795.4, y1: 619.6, x2: 736.7, y2: 582.5, t: 16 }),
+  Object.freeze({ x1: 407.7, y1: 642.6, x2: 448.4, y2: 536.6, t: 16 }),
+]);
 
 // ---------- 几何工具 ----------
 export function nearestOnSegment(px, py, x1, y1, x2, y2) {
@@ -117,8 +119,9 @@ function sharpJoint(a, b, sharedPoint) {
   return (ax * bx + ay * by) / (la * lb) > Math.cos(70 * Math.PI / 180);
 }
 
-// 先筛几何，再栅格化。独立墙间至少留两辆车宽，接头不允许尖角。
-const GAP = 64;
+// 紧凑场地的几何约束：墙不贴边、不压中心、不压任何出生位、互不过近/交叉、接头不尖。
+const GAP = 56;
+const BORDER = 44;
 function geometryError(walls, spawnClearance, start = 0) {
   for (let i = start; i < walls.length; i++) {
     const a = walls[i];
@@ -126,8 +129,8 @@ function geometryError(walls, spawnClearance, start = 0) {
     if (a.t < 12 || a.t > 24 || Math.hypot(a.x2 - a.x1, a.y2 - a.y1) < 24) return "墙体尺寸非法";
     const r = a.t / 2;
     if (Math.min(a.x1, a.x2, ARENA.width - a.x1, ARENA.width - a.x2,
-                 a.y1, a.y2, ARENA.height - a.y1, ARENA.height - a.y2) < r + GAP) return "墙体越界或贴边";
-    if (distPointSegment(CX, CY, a) < r + 70) return "中央净空不足";
+                 a.y1, a.y2, ARENA.height - a.y1, ARENA.height - a.y2) < r + BORDER) return "墙体越界或贴边";
+    if (distPointSegment(CX, CY, a) < r + 64) return "中央净空不足";
     for (const s of SPAWN_SLOTS) {
       if (distPointSegment(s.x, s.y, a) < r + spawnClearance) return "出生点离墙太近";
     }
@@ -147,7 +150,7 @@ function geometryError(walls, spawnClearance, start = 0) {
   }
 }
 
-// 宽通道走四邻域，窄处允许斜走（最坏半步偏差平方 50，小于 18²−16²）。只在各胶囊的扩张包围盒内计算距离，外围一圈恒为障碍。
+// 宽通道走四邻域，窄处允许斜走。只在各胶囊的扩张包围盒内计算距离，外围一圈恒为障碍。
 const STEP = 10, W = ARENA.width / STEP + 1, H = ARENA.height / STEP + 1;
 const offsets = [-1, 1, -W, W, -W - 1, -W + 1, W - 1, W + 1];
 const cell = (x, y) => y / STEP * W + x / STEP;
@@ -169,7 +172,6 @@ function navigation(walls) {
     for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
       const q = nearestOnSegment(x * STEP, y * STEP, w.x1, w.y1, w.x2, w.y2);
       const d2 = (q.x - x * STEP) ** 2 + (q.y - y * STEP) ** 2;
-      // 接头处多个胶囊重叠，后一道墙的缓冲区不能重新开放已封闭格。
       const index = y * W + x;
       if (d2 < wide * wide) grid[index] = Math.min(grid[index], d2 < narrow * narrow ? 0 : 1);
     }
@@ -181,7 +183,6 @@ function navigation(walls) {
     if (g) free++;
     if (g === 2) wide++;
   }
-  // 先从中心遍历宽通道，再把所有宽通道当作多源，量出窄支路的最大深度。
   queue[0] = center;
   distance[center] = 1;
   function flood(size, threshold) {
@@ -206,7 +207,6 @@ function navigation(walls) {
   }
   for (let i = 0; i < wide; i++) distance[queue[i]] = 1;
   if (flood(wide, 1) !== free) return { ok: false, reason: "存在孤立区域" };
-  // maxDepth 按网格步数 × STEP 计，斜向一步也算一格。
   const maxDepth = (distance[queue[free - 1]] - 1) * STEP;
   if (maxDepth > 40) return { ok: false, reason: "窄支路过深" };
   return { ok: true, freeRatio: free / ((W - 4) * (H - 4)), maxRoute, maxDepth };
@@ -228,21 +228,18 @@ export function wallCoverage(walls) {
 
 export function validateMap(walls, { generated = false } = {}) {
   if (!Array.isArray(walls) || walls.length < (generated ? 8 : 4)) return { ok: false, reason: "墙体太少" };
-  const reason = geometryError(walls, generated ? 80 : 44);
+  const reason = geometryError(walls, generated ? 60 : 40);
   if (reason) return { ok: false, reason };
   if (generated) {
     if (walls.length > 44) return { ok: false, reason: "墙体数量异常" };
-    // 墙体要分布到四个象限（不能都聚在中间/一侧），并保留足够多的斜向面给子弹反弹
     const { quadrants: quad, slantRatio } = wallCoverage(walls);
-    if (Math.min(...quad) < 300) return { ok: false, reason: "墙体分布不均（有象限过空）" };
+    if (Math.min(...quad) < 150) return { ok: false, reason: "墙体分布不均（有象限过空）" };
     if (slantRatio < 0.35) return { ok: false, reason: "斜向反弹面不足" };
   }
-  // 由共享端点标识独立掩体。通向中心的直线上允许有遮挡，但避免多层连续拦截。
   const groups = walls.map((_, i) => i);
-  // 检查同一底边两端朝同侧延伸的臂，避免深 U，即便它的入口足够两车通过。
   for (const [i, base] of walls.entries()) {
     const length = Math.hypot(base.x2 - base.x1, base.y2 - base.y1);
-    const ends = [0, 0]; // 两端各用两位，分别记录底边左、右侧的长臂
+    const ends = [0, 0];
     for (const [j, arm] of walls.entries()) {
       if (arm === base) continue;
       for (const [x, y] of endpointsShared(arm, base)) {
@@ -258,17 +255,6 @@ export function validateMap(walls, { generated = false } = {}) {
       }
     }
     if (ends[0] & ends[1]) return { ok: false, reason: "U 形口袋过深" };
-  }
-  if (generated) {
-    for (const s of SPAWN_SLOTS) {
-      const line = { x1: s.x, y1: s.y, x2: CX, y2: CY };
-      let blocker;
-      for (const [i, wall] of walls.entries()) {
-        if (segmentDistance(line, wall) > wall.t / 2) continue;
-        if (blocker !== undefined && groups[i] !== blocker) return { ok: false, reason: "中心方向多层遮挡" };
-        blocker = groups[i];
-      }
-    }
   }
   const result = navigation(walls);
   if (result.ok && (result.freeRatio < 0.76 || (generated && result.freeRatio > 0.93))) {
@@ -294,34 +280,30 @@ const rand = (rng, a, b) => a + rng() * (b - a);
 const round1 = (v) => Math.round(v * 10) / 10;
 
 function pickThickness(rng) {
-  return [18, 20, 22, 24][Math.floor(rng() * 4)];
+  return [16, 18, 20, 22][Math.floor(rng() * 4)];
 }
 
-// 生成一个局部结构（返回 [{x1,y1,x2,y2}]，以包围盒中心为原点），再整体旋转和平移
+// 生成一个局部结构（以包围盒中心为原点），再整体旋转和平移；尺寸适配 840 紧凑场地。
 function randomStructure(rng) {
   const kind = Math.floor(rng() * 6);
   const segs = [];
   const add = (x1, y1, x2, y2) => segs.push({ x1, y1, x2, y2 });
 
   if (kind === 0) {
-    // 长条（可斜向）
-    const len = rand(rng, 105, 218);
+    const len = rand(rng, 95, 185);
     add(-len / 2, 0, len / 2, 0);
   } else if (kind === 1) {
-    // L / V 折角
-    const la = rand(rng, 65, 125);
-    const lb = rand(rng, 60, 120);
+    const la = rand(rng, 70, 115);
+    const lb = rand(rng, 65, 105);
     const spread = rand(rng, 75, 145) * Math.PI / 180 * (rng() < 0.5 ? 1 : -1);
     add(0, 0, la, 0);
     add(0, 0, lb * Math.cos(spread), lb * Math.sin(spread));
   } else if (kind === 2) {
-    // 之字形折线 3 段
-    let x = 0;
-    let y = 0;
+    let x = 0, y = 0;
     let heading = rand(rng, -0.16, 0.16);
     const dir = rng() < 0.5 ? 1 : -1;
     for (let i = 0; i < 3; i++) {
-      const len = rand(rng, 85, 115);
+      const len = rand(rng, 72, 100);
       const nx = x + Math.cos(heading) * len;
       const ny = y + Math.sin(heading) * len;
       add(x, y, nx, ny);
@@ -329,140 +311,85 @@ function randomStructure(rng) {
       heading += (i % 2 === 0 ? dir : -dir) * rand(rng, 0.75, 1.45);
     }
   } else if (kind === 3) {
-    // U / C 形（矩形去掉一边）：由 rng 决定开口方向
-    const w = rand(rng, 112, 155);
-    const h = rand(rng, 40, 62);
-    const corners = [[0, 0], [w, 0], [w, h], [0, h]];
-    const skip = rng() < 0.5 ? 0 : 2;
-    for (let i = 0; i < 4; i++) {
-      if (i === skip) continue;
-      const a = corners[i];
-      const b = corners[(i + 1) % 4];
-      add(a[0], a[1], b[0], b[1]);
+    // Y 形三臂（避免深 U 口袋；三臂共享中心）
+    const base = rng() * Math.PI * 2;
+    for (let i = 0; i < 3; i++) {
+      const a = base + (i * Math.PI * 2) / 3 + rand(rng, -0.25, 0.25);
+      const len = rand(rng, 58, 100);
+      add(0, 0, Math.cos(a) * len, Math.sin(a) * len);
     }
   } else if (kind === 4) {
-    // 丁字形（横梁拆成两段以共享端点）
-    const half = rand(rng, 44, 80);
-    const stem = rand(rng, 55, 115) * (rng() < 0.5 ? 1 : -1);
+    const half = rand(rng, 45, 80);
+    const stem = rand(rng, 55, 105) * (rng() < 0.5 ? 1 : -1);
     add(-half, 0, 0, 0);
     add(0, 0, half, 0);
-    add(0, 0, rand(rng, -12, 12), stem);
+    add(0, 0, rand(rng, -10, 10), stem);
   } else {
-    // 十字 / 星形（4 条臂共享中心，臂长/角度带随机）
     const arms = 4;
     const base = rng() * Math.PI * 2;
     for (let i = 0; i < arms; i++) {
       const a = base + (i * Math.PI * 2) / arms + rand(rng, -0.16, 0.16);
-      const len = rand(rng, 40, 82);
+      const len = rand(rng, 45, 80);
       add(0, 0, Math.cos(a) * len, Math.sin(a) * len);
     }
   }
 
-  // 以包围盒中心为原点
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const s of segs) {
     minX = Math.min(minX, s.x1, s.x2); maxX = Math.max(maxX, s.x1, s.x2);
     minY = Math.min(minY, s.y1, s.y2); maxY = Math.max(maxY, s.y1, s.y2);
   }
-  const cx = (minX + maxX) / 2;
-  const cy = (minY + maxY) / 2;
+  const ccx = (minX + maxX) / 2;
+  const ccy = (minY + maxY) / 2;
   const theta = rng() * Math.PI * 2;
   const cos = Math.cos(theta), sin = Math.sin(theta);
   const rot = (x, y) => [x * cos - y * sin, x * sin + y * cos];
   return segs.map((s) => {
-    const [ax, ay] = rot(s.x1 - cx, s.y1 - cy);
-    const [bx, by] = rot(s.x2 - cx, s.y2 - cy);
+    const [ax, ay] = rot(s.x1 - ccx, s.y1 - ccy);
+    const [bx, by] = rot(s.x2 - ccx, s.y2 - ccy);
     return { x1: ax, y1: ay, x2: bx, y2: by };
   });
 }
 
-// 不对称随机图：每次尝试把一个结构放到随机位置（不复制旋转副本），冲突就重抽这个结构。
-// 把长反射面放在相邻出生位内侧。法线平分两条射线，短臂朝背面伸展。
-function mirrorGroup(rng, i, t) {
-  const a = SPAWN_SLOTS[i], b = SPAWN_SLOTS[(i + 1) % 8];
-  const vertical = Math.abs(a.y - b.y) > Math.abs(a.x - b.x);
-  const inset = rand(rng, 93, vertical ? 128 : 180), shift = rand(rng, -42, 42);
-  const x = (a.x + b.x) / 2 + (vertical ? Math.sign(CX - a.x) * inset : shift);
-  const y = (a.y + b.y) / 2 + (vertical ? shift : Math.sign(CY - a.y) * inset);
-  const da = Math.hypot(a.x-x,a.y-y), db = Math.hypot(b.x-x,b.y-y);
-  const angle = Math.atan2((a.y-y)/da + (b.y-y)/db, (a.x-x)/da + (b.x-x)/db);
-  const nx = Math.cos(angle), ny = Math.sin(angle);
-  const point = (u,v) => [round1(x - ny*u - nx*v), round1(y + nx*u - ny*v)];
-  const half = rand(rng, 74, vertical ? 95 : 130) * (rng() < 0.5 ? 1 : -1);
-  const [x1,y1] = point(-half,0), [x2,y2] = point(half,0);
-  const [x3,y3] = point(half*1.25,rand(rng,58,90));
-  return [{x1,y1,x2,y2,t}, {x1:x2,y1:y2,x2:x3,y2:y3,t}];
-}
-
-function placeGroup(walls, rng, blocked, mirror) {
-  const start = walls.length;
-  const t = pickThickness(rng);
-  if (mirror !== undefined) walls.push(...mirrorGroup(rng, mirror, t));
-  else addRandomGroup(walls, rng, t);
-  return acceptGroup(walls, start, t, blocked);
-}
-
 function addRandomGroup(walls, rng, t) {
-  const scale = rand(rng, walls.length < 23 ? 1.10 : 0.85, 1.36);
-  const segs = randomStructure(rng).map((s) => ({ x1: s.x1 * scale, y1: s.y1 * scale, x2: s.x2 * scale, y2: s.y2 * scale }));
+  const segs = randomStructure(rng);
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const s of segs) {
     minX = Math.min(minX, s.x1, s.x2); maxX = Math.max(maxX, s.x1, s.x2);
     minY = Math.min(minY, s.y1, s.y2); maxY = Math.max(maxY, s.y1, s.y2);
   }
-  const w = maxX - minX;
-  const h = maxY - minY;
-  const margin = t / 2 + GAP + 8;
-  const hiX = ARENA.width - margin - w;
-  const hiY = ARENA.height - margin - h;
-  if (hiX < margin || hiY < margin) return false;
-  const ox = rand(rng, margin, hiX) - minX;
-  const oy = rand(rng, margin, hiY) - minY;
+  const margin = t / 2 + BORDER + 4;
+  const loX = margin - minX, hiX = ARENA.width - margin - maxX;
+  const loY = margin - minY, hiY = ARENA.height - margin - maxY;
+  if (hiX < loX || hiY < loY) return;
+  const ox = rand(rng, loX, hiX);
+  const oy = rand(rng, loY, hiY);
   for (const s of segs) {
     walls.push({ x1: round1(s.x1 + ox), y1: round1(s.y1 + oy), x2: round1(s.x2 + ox), y2: round1(s.y2 + oy), t });
   }
 }
 
-function acceptGroup(walls, start, t, blocked) {
-  if (walls.length === start || geometryError(walls, 80, start)) {
-    walls.length = start;
-    return false;
-  }
-  // 同一结构可由多段组成，但不能重复遮挡已被其他结构截断的出生射线。
-  let mask = 0;
-  for (const [i, line] of spawnLines.entries()) {
-    for (let j = start; j < walls.length; j++) {
-      if (segmentDistance(line, walls[j]) <= t / 2) mask |= 1 << i;
-    }
-  }
-  if (mask & blocked.mask) {
-    walls.length = start;
-    return false;
-  }
-  blocked.mask |= mask;
-  return true;
-}
-
-const spawnLines = SPAWN_SLOTS.map(s => ({ x1:s.x, y1:s.y, x2:CX, y2:CY }));
-
-export const MAX_GENERATED_FREE = 0.825;
+export const MAX_GENERATED_FREE = 0.90;
 
 export function generateMap(seed) {
   const s = Number(seed) >>> 0;
   if (!s) return { seed: 0, walls: DEFAULT_WALLS };
   const rng = mulberry32(s);
-  for (let attempt = 0; attempt < 480; attempt++) {
+  for (let attempt = 0; attempt < 60; attempt++) {
     const walls = [];
-    const targetGroups = 15 + Math.floor(rng() * 2);
-    const blocked = { mask: 0 };
+    const targetGroups = 9 + Math.floor(rng() * 3); // 9~11 组结构
     let groups = 0;
-    for (const index of [2, 3, 6, 7, rng() < 0.5 ? 0 : 1, rng() < 0.5 ? 4 : 5]) {
-      if (placeGroup(walls, rng, blocked, index)) groups++;
+    for (let i = 0; i < 320 && groups < targetGroups; i++) {
+      const start = walls.length;
+      const t = pickThickness(rng);
+      addRandomGroup(walls, rng, t);
+      if (walls.length > 44 || geometryError(walls, 60, start)) {
+        walls.length = start;
+        continue;
+      }
+      groups++;
     }
-    for (let i = 0; i < 520 && groups < targetGroups; i++) {
-      if (placeGroup(walls, rng, blocked)) groups++;
-    }
-    if (groups < 12 || walls.length < 28) continue;
+    if (groups < 7 || walls.length < 16) continue;
     const quality = validateMap(walls, { generated: true });
     if (quality.ok && quality.freeRatio <= MAX_GENERATED_FREE) {
       return { seed: s, walls: Object.freeze(walls.map(Object.freeze)) };

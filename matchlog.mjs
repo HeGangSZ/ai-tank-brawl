@@ -51,6 +51,19 @@ export class MatchLogger {
     return this.chain;
   }
 
+  // 轻量逐帧快照（20Hz）：只记坦克位置/炮塔/存活与子弹位置速度，供历史回放；比逐 tick 命令日志大一点但无需重跑策略。
+  #captureReplay(engine, log) {
+    if (!log || !Array.isArray(log.frames)) return;
+    const r1 = (v) => Math.round(v * 10) / 10;
+    const r3 = (v) => Math.round(v * 1000) / 1000;
+    log.frames.push({
+      t: r2(engine.roundTime),
+      tks: engine.tanks.map((t) => [r1(t.x), r1(t.y), r3(t.angle), r3(t.turretAngle), t.alive ? 1 : 0, Math.round(t.hp)]),
+      bs: engine.bullets.map((b) => [r1(b.x), r1(b.y), Math.round(b.vx), Math.round(b.vy), b.bouncesLeft < engine.rules.bullet.bounces ? 1 : 0]),
+    });
+    log.lastFrameTick = engine.tick;
+  }
+
   // 新回合开始时调用（engine.events 里应有 roundStart）
   beginRound(engine) {
     const log = {
@@ -61,11 +74,15 @@ export class MatchLogger {
       startedAt: new Date().toISOString(),
       events: [],
       lastTick: engine.tick,
+      frames: [],
+      lastFrameTick: -1,
+      replayEveryTicks: 3,
       track: new Map(),
       lastPos: new Map(),
       lastAlive: new Map(),
     };
     for (const ev of engine.events) log.events.push({ tick: engine.tick, time: r2(engine.time), ...ev });
+    this.#captureReplay(engine, log);
     for (const t of engine.tanks) {
       log.track.set(t.id, { distance: 0, stillTicks: 0, stuckTicks: 0, aliveTicks: 0 });
       log.lastPos.set(t.id, { x: t.x, y: t.y });
@@ -78,6 +95,7 @@ export class MatchLogger {
   ingest(engine) {
     const log = this.roundLog;
     if (!log) return;
+    const hasRoundEnd = engine.events.some((e) => e.type === "roundEnd");
     for (const ev of engine.events) {
       if (ev.type === "roundStart") continue;
       log.events.push({ tick: engine.tick, time: r2(engine.time), ...ev });
@@ -102,7 +120,10 @@ export class MatchLogger {
         log.lastAlive.set(t.id, t.alive);
       }
     }
-    if (engine.events.some((e) => e.type === "roundEnd")) this.#flushRound(engine);
+    if (engine.tick - log.lastFrameTick >= log.replayEveryTicks || (hasRoundEnd && engine.tick !== log.lastFrameTick)) {
+      this.#captureReplay(engine, log);
+    }
+    if (hasRoundEnd) this.#flushRound(engine);
     if (engine.events.some((e) => e.type === "matchEnd")) this.finish(engine, "finished");
   }
 
@@ -157,6 +178,13 @@ export class MatchLogger {
         x: r2(t.x), y: r2(t.y), totalStats: { ...engine.stats[t.id] }, roundStats: perTank.get(t.id),
       })),
       events: log.events,
+      replay: {
+        version: 1,
+        fps: RULES.tickRate / log.replayEveryTicks,
+        everyTicks: log.replayEveryTicks,
+        tickRate: RULES.tickRate,
+        frames: log.frames,
+      },
     };
     const fileName = `round-${pad(log.round, 4)}${incomplete ? "-incomplete" : ""}.json`;
     this.#enqueue(() => writeFile(path.join(this.dir, fileName), JSON.stringify(record, null, 2) + "\n"));
@@ -179,7 +207,7 @@ export class MatchLogger {
       totalRounds: engine.round,
       scores: engine.scoreMap(),
       stats: structuredClone(engine.stats),
-      tanks: engine.tanks.map((t) => ({ id: t.id, name: t.name, color: t.color, score: engine.stats[t.id].score, kills: engine.stats[t.id].kills, deaths: engine.stats[t.id].deaths, damage: engine.stats[t.id].damage, hits: engine.stats[t.id].hits, roundsWon: engine.stats[t.id].roundsWon })),
+      tanks: engine.tanks.map((t) => ({ id: t.id, name: t.name, color: t.color, score: engine.stats[t.id].score, kills: engine.stats[t.id].kills, deaths: engine.stats[t.id].deaths, damage: engine.stats[t.id].damage, hits: engine.stats[t.id].hits, roundsWon: engine.stats[t.id].roundsWon, roundsDrawn: engine.stats[t.id].roundsDrawn, roundsLost: engine.stats[t.id].roundsLost })),
       rounds: this.rounds,
     };
     this.#enqueue(() => writeFile(path.join(this.dir, "summary.json"), JSON.stringify(summary, null, 2) + "\n"));

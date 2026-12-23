@@ -22,7 +22,7 @@ export const RULE_PROFILES = {
   default: { label: "默认（一击必杀 / 反弹 3 次 / 射程 1600）", values: {} },
   fast: {
     label: "快节奏（高速/速射/4 次反弹）",
-    values: { speed: 150, turnSpeed: 3.6, turretSpeed: 5.4, fireCooldown: 0.55, bulletSpeed: 290, damage: 100, maxHp: 100, bounces: 4, range: 1500 },
+    values: { speed: 180, turnSpeed: 3.2, turretSpeed: 4.0, fireCooldown: 0.4, bulletSpeed: 350, damage: 100, maxHp: 100, bounces: 4, range: 1500, timeLimit: 20 },
   },
   heavy: {
     label: "重甲（慢速/4 发击毁/1 次反弹/60s 时限）",

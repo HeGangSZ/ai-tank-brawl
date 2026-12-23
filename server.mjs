@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // server.mjs —— 观战服务：宿主进程跑权威模拟，策略在各自子进程里。
 import http from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir, writeFile, unlink, mkdir, stat } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { spawn } from "node:child_process";
 import path from "node:path";
 import { networkInterfaces } from "node:os";
 import { randomInt } from "node:crypto";
@@ -286,6 +288,165 @@ async function readJsonBody(req, res) {
     sendJson(res, err.status || 400, { error: "请求体必须是 JSON：" + err.message });
     return null;
   }
+}
+
+// ------------------------------ 历史对战 / 回放 / MP4 ------------------------------
+function readRawBody(req, limit = 300 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > limit) {
+        reject(Object.assign(new Error("录制文件过大（上限 300MB）"), { status: 413 }));
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+const MATCH_ID_RE = /^match-\d{8}-\d{6}-\d{3}$/;
+const ROUND_FILE_RE = /^round-\d{4}\.json$/;
+
+function historyRoundPath(matchId, file) {
+  if (!MATCH_ID_RE.test(matchId || "") || !ROUND_FILE_RE.test(file || "")) return null;
+  const root = path.resolve(MATCH_DATA_DIR);
+  const p = path.resolve(root, matchId, file);
+  return p.startsWith(root + path.sep) ? p : null;
+}
+
+async function listHistory(limit = 40) {
+  let dirs = [];
+  try {
+    dirs = (await readdir(MATCH_DATA_DIR, { withFileTypes: true }))
+      .filter((d) => d.isDirectory() && MATCH_ID_RE.test(d.name))
+      .map((d) => d.name)
+      .sort()
+      .reverse();
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const matchId of dirs) {
+    let files = [];
+    try {
+      files = (await readdir(path.join(MATCH_DATA_DIR, matchId)))
+        .filter((f) => ROUND_FILE_RE.test(f))
+        .sort()
+        .reverse();
+    } catch { continue; }
+    for (const file of files) {
+      let r;
+      try { r = JSON.parse(await readFile(path.join(MATCH_DATA_DIR, matchId, file), "utf8")); }
+      catch { continue; }
+      if (r.incomplete || !r.roundEnd || !(r.roundTime > 0.05)) continue;
+      const mp4 = path.join(MATCH_DATA_DIR, matchId, "videos", file.replace(/\.json$/, ".mp4"));
+      out.push({
+        matchId, file,
+        round: r.round,
+        startedAt: r.startedAt,
+        endedAt: r.endedAt,
+        roundTime: r.roundTime,
+        timeLimit: r.timeLimit,
+        mapSeed: r.mapSeed,
+        reason: r.roundEnd.reason,
+        winnerId: r.roundEnd.winnerId || null,
+        winnerName: r.roundEnd.winnerName || null,
+        winnerColor: r.roundEnd.winnerColor || null,
+        wallCount: Array.isArray(r.walls) ? r.walls.length : 0,
+        players: (r.tanks || []).map((t) => ({ id: t.id, name: t.name, color: t.color })),
+        replayable: Array.isArray(r.replay?.frames) && r.replay.frames.length >= 2,
+        hasVideo: existsSync(mp4),
+      });
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
+}
+
+function runFfmpeg(args, timeoutMs = 180000) {
+  const cands = [process.env.FFMPEG, "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg", "ffmpeg"].filter(Boolean);
+  const bin = cands.find((c) => !c.includes("/") || existsSync(c));
+  return new Promise((resolve, reject) => {
+    let child;
+    try { child = spawn(bin || "ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] }); }
+    catch (err) { reject(err); return; }
+    let stderr = "";
+    child.stderr.on("data", (d) => { stderr = (stderr + d.toString()).slice(-4000); });
+    const timer = setTimeout(() => { try { child.kill("SIGKILL"); } catch {} reject(new Error("ffmpeg 转换超时")); }, timeoutMs);
+    child.on("error", (err) => { clearTimeout(timer); reject(err); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new Error("ffmpeg 转换失败：" + (stderr.trim().split("\n").slice(-3).join(" ") || "exit " + code)));
+    });
+  });
+}
+
+async function handleHistory(req, res, url) {
+  const pathname = url.pathname;
+  if (pathname === "/api/history") {
+    if (req.method !== "GET") return sendJson(res, 405, { error: "只支持 GET" });
+    const limitRaw = Number(url.searchParams.get("limit") || 40);
+    const limit = Number.isFinite(limitRaw) ? Math.min(100, Math.max(1, Math.floor(limitRaw))) : 40;
+    return sendJson(res, 200, { entries: await listHistory(limit) });
+  }
+  const matchId = url.searchParams.get("matchId") || "";
+  const file = url.searchParams.get("file") || "";
+  const roundPath = historyRoundPath(matchId, file);
+  if (!roundPath) return sendJson(res, 400, { error: "matchId / file 不合法" });
+  if (pathname === "/api/history/round") {
+    if (req.method !== "GET") return sendJson(res, 405, { error: "只支持 GET" });
+    try {
+      const text = await readFile(roundPath, "utf8");
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      return res.end(text);
+    } catch {
+      return sendJson(res, 404, { error: "历史回合不存在" });
+    }
+  }
+  if (pathname === "/api/history/video") {
+    if (req.method !== "GET") return sendJson(res, 405, { error: "只支持 GET" });
+    const mp4 = path.join(path.dirname(roundPath), "videos", file.replace(/\.json$/, ".mp4"));
+    try {
+      const data = await readFile(mp4);
+      res.writeHead(200, {
+        "Content-Type": "video/mp4",
+        "Content-Length": data.length,
+        "Content-Disposition": `attachment; filename="tank-${matchId}-${file.replace(/\.json$/, ".mp4")}"`,
+        "Cache-Control": "no-store",
+      });
+      return res.end(req.method === "HEAD" ? undefined : data);
+    } catch {
+      return sendJson(res, 404, { error: "该回合还没有生成 MP4" });
+    }
+  }
+  if (pathname === "/api/history/convert") {
+    if (req.method !== "POST") return sendJson(res, 405, { error: "只支持 POST（body 为浏览器录制的 WebM）" });
+    let webm;
+    try { webm = await readRawBody(req); }
+    catch (err) { return sendJson(res, err.status || 400, { error: err.message }); }
+    if (!webm.length) return sendJson(res, 400, { error: "录制内容为空" });
+    const dir = path.join(path.dirname(roundPath), "videos");
+    const name = file.replace(/\.json$/, "");
+    const tmp = path.join(dir, `.upload-${name}-${Date.now()}.webm`);
+    const out = path.join(dir, name + ".mp4");
+    try {
+      await mkdir(dir, { recursive: true });
+      await writeFile(tmp, webm);
+      await runFfmpeg(["-y", "-i", tmp, "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out]);
+      const { size } = await stat(out);
+      return sendJson(res, 200, { ok: true, url: `/api/history/video?matchId=${encodeURIComponent(matchId)}&file=${encodeURIComponent(file)}`, bytes: size, file: name + ".mp4" });
+    } catch (err) {
+      return sendJson(res, 500, { error: "MP4 转换失败：" + (err.message || err) });
+    } finally {
+      try { await unlink(tmp); } catch {}
+    }
+  }
+  return sendJson(res, 404, { error: "Not Found" });
 }
 
 // ------------------------------ 控制 / 设置接口 ------------------------------
@@ -642,6 +803,10 @@ async function handle(req, res) {
   }
   if (pathname === "/api/benchmark") {
     await handleBenchmark(req, res);
+    return;
+  }
+  if (pathname === "/api/history" || pathname === "/api/history/round" || pathname === "/api/history/video" || pathname === "/api/history/convert") {
+    await handleHistory(req, res, url);
     return;
   }
   await handleStatic(req, res, pathname);

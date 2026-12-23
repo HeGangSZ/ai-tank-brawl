@@ -26,6 +26,9 @@ test("日志计入自然结算帧，手动结束不重复计时，重开不污�
   const read = async file => JSON.parse(await readFile(log.dir + "/" + file, "utf8"));
   for (const file of ["round-0001.json", "round-0002.json"]) {
     const r = await read(file);
+    assert.ok(r.replay && Array.isArray(r.replay.frames) && r.replay.frames.length >= 2, file + " 应带逐帧回放数据");
+    assert.equal(r.replay.fps, 20);
+    assert.ok(Array.isArray(r.replay.frames[0].tks) && Array.isArray(r.replay.frames[0].bs));
     for (const t of r.tanks) {
       assert.equal(t.roundStats.aliveSeconds, 0.02);
       assert.equal(t.roundStats.stillSeconds, 0.02);
