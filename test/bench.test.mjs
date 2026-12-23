@@ -72,3 +72,52 @@ test("runBenchmark：非法配置会报错", async () => {
   await assert.rejects(() => runBenchmark({ module: "bots/hunter.mjs" }, { suite: "quick", mode: "weird" }), /未知 mode/);
   await assert.rejects(() => runBenchmark({ module: "../engine.mjs" }, { suite: "quick" }), /候选策略配置有误/);
 });
+
+test("评测逐回合核账，伤害、击杀与事件相符，分组可复算", async () => {
+  const report = await runBenchmark({module:"bots/hunter.mjs"}, {
+    mode:"both", maps:[7], opponents:["hunter","sniper"], timeoutMs:300,
+    rules:[{name:"custom",values:{maxHp:100, damage:65}}],
+  });
+  assert.equal(report.ok,true);
+  assert.equal(report.suite.plannedRounds,3);
+  assert.deepEqual(report.rounds.map(r=>r.round),[1,2,3]);
+  for (const {candidate:c,analysis:a,tanks,totalDamage,ticks,win} of report.rounds) {
+    assert.equal(a.shotsFired,a.shotsHit+a.shotsWall+a.shotsUnresolved);
+    assert.equal(a.shotsHit,a.hitsLanded.length);
+    assert.equal(c.damage,a.hitsLanded.reduce((sum,h)=>sum+h.damage,0));
+    assert.equal(a.damageTaken,100-c.hp);
+    assert.equal(totalDamage,tanks.reduce((sum,t)=>sum+100-t.hp,0));
+    assert.equal(c.kills,a.kills.length);
+    assert.equal(c.score,10*c.hits+50*c.kills+100*Number(win));
+    assert.ok(ticks<=5400);
+  }
+  const o = report.overall;
+  assert.equal(o.rounds,o.wins+o.losses+o.draws);
+  assert.equal(report.protocol.latency.samples,report.rounds.reduce((sum,r)=>sum+r.ticks,0));
+});
+
+test("非法套件、规则、过量计划与类型错误在启动前拒绝", async () => {
+  for (const opts of [{suite:"constructor"},{rules:["__proto__"]},{maps:[null]},
+    {maps:Array(257).fill(1)},{timeoutMs:NaN},{rules:[{values:{hp:50}}]},
+    {opponents:["hunter","hunter"]}]) {
+    await assert.rejects(runBenchmark({module:"bots/hunter.mjs"},opts));
+  }
+});
+
+test("CLI 拒绝缺值、未知选项、无效回合与冲突目标，JSON 错误可解析", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { ROOT } = await import("../bots.mjs");
+  for (const [script, ...args] of [
+    ["bench.mjs", "bots/hunter.mjs", "--suite"],
+    ["bench.mjs", "--all", "bots/hunter.mjs"],
+    ["bench.mjs", "bots/hunter.mjs", "--maps", "7,,42"],
+    ["validate.mjs", "--all", "--smoke", "NaN"],
+    ["validate.mjs", "--unknown"],
+    ["simulate.mjs", "--rounds", "NaN"],
+  ]) {
+    const run = spawnSync(process.execPath, [script, "--json", ...args], {cwd:ROOT,encoding:"utf8",timeout:3000});
+    assert.equal(run.error, undefined);
+    assert.notEqual(run.status, 0);
+    assert.equal(JSON.parse(run.stdout).ok,false);
+  }
+});

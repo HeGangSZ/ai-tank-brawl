@@ -16,9 +16,10 @@ import {
   tuningValues,
 } from "./engine.mjs";
 import { generateMap, DEFAULT_WALLS } from "./maps.mjs";
-import { createBots, loadMatchConfig, parseTimeout, ROOT } from "./bots.mjs";
+import { createBots, loadMatchConfig, parseTimeout, ROOT, stopBots } from "./bots.mjs";
 import { validateBot } from "./validate.mjs";
 import { runBenchmark, SUITES, RULE_PROFILES, REFERENCE_BOTS } from "./bench.mjs";
+import { MatchLogger, MATCH_DATA_DIR } from "./matchlog.mjs";
 
 const PUBLIC_DIR = path.join(ROOT, "public");
 const MIME = {
@@ -45,6 +46,8 @@ function parseArgs(argv) {
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (["--port","--host","--match","--rounds","--timeout"].includes(a) &&
+        (!argv[i+1]?.trim() || argv[i+1].startsWith("--"))) throw new Error(a + " 缺少值");
     if (a === "--port") out.port = Number(argv[++i]);
     else if (a === "--host") out.host = argv[++i];
     else if (a === "--match") out.match = argv[++i];
@@ -52,6 +55,7 @@ function parseArgs(argv) {
     else if (a === "--timeout") out.timeoutMs = Number(argv[++i]);
     else if (a === "--allow-remote-validate") out.allowRemoteValidate = true;
     else if (a === "--help" || a === "-h") out.help = true;
+    else throw new Error("未知参数 " + a);
   }
   return out;
 }
@@ -64,9 +68,11 @@ const USAGE = [
   "启动后在观战页点「开始」或打开「自动连开」；地图/参数/固定地图都在观战页右侧面板调整。",
 ].join("\n");
 
-const args = parseArgs(process.argv.slice(2));
+let args;
+try { args = parseArgs(process.argv.slice(2)); }
+catch (err) { console.error(err.message); process.exit(2); }
 if (args.help) { console.log(USAGE); process.exit(0); }
-if (!Number.isInteger(args.port) || args.port <= 0 || args.port > 65535) {
+if (!Number.isInteger(args.port) || args.port < 0 || args.port > 65535) {
   console.error("端口不合法");
   process.exit(1);
 }
@@ -76,11 +82,11 @@ let runtimes;
 let timeoutMs;
 try {
   cfg = await loadMatchConfig(args.match);
-  const roundLimit = args.rounds != null && Number.isFinite(args.rounds) && args.rounds > 0
-    ? Math.floor(args.rounds)
-    : cfg.rounds;
+  const roundLimit = args.rounds ?? cfg.rounds;
+  if (!Number.isSafeInteger(roundLimit) || roundLimit < 0) throw new Error("rounds 必须为非负整数");
+  if (args.timeoutMs !== undefined && !(args.timeoutMs >= 10 && args.timeoutMs <= 5000)) throw new Error("timeout 范围 10..5000");
   args.rounds = roundLimit;
-  timeoutMs = args.timeoutMs ?? parseTimeout();
+  timeoutMs = parseTimeout(args.timeoutMs);
   args.timeoutMs = timeoutMs;
   runtimes = await createBots(cfg.bots, { timeoutMs });
 } catch (err) {
@@ -102,6 +108,14 @@ const engine = new GameEngine({
   walls: DEFAULT_WALLS,
   mapSeed: currentSeed,
   autoStart: false,
+});
+
+// 每场对局自动落盘到固定目录 data/matches/<matchId>/（meta.json / round-*.json / summary.json）
+const matchLogger = new MatchLogger({
+  bots: runtimes.map((rt) => rt.info()),
+  matchPath: args.match,
+  roundLimit: args.rounds,
+  timeoutMs: args.timeoutMs,
 });
 
 function makeSnapshot() {
@@ -128,7 +142,12 @@ const TICK_MS = 1000 / RULES.tickRate;
 function broadcast() {
   latest = makeSnapshot();
   for (const res of clients) {
-    if (res.writableLength > 1_000_000) continue; // 慢客户端跳过这一帧
+    if (res.writableLength > 1_000_000) {
+      // 让 EventSource 重连获取最后一帧，避免恰好错过 waiting / finished 后一直停在旧状态。
+      clients.delete(res);
+      res.destroy();
+      continue;
+    }
     try {
       res.write(`data: ${latest}\n\n`);
     } catch {
@@ -144,7 +163,7 @@ function nextRandomSeed(prev) {
 }
 
 function nextMapForRound() {
-  if (fixedMap) return generateMap(currentSeed);
+  if (fixedMap) return { seed:currentSeed, walls:engine.walls };
   return generateMap(nextRandomSeed(currentSeed));
 }
 
@@ -157,6 +176,7 @@ function startNextRound() {
   currentSeed = map.seed;
   if (wasFinished) engine.restartMatch();
   else engine.startRound();
+  matchLogger.beginRound(engine);
   broadcast();
   return true;
 }
@@ -165,6 +185,7 @@ async function tickOnce() {
   if (engine.phase === "playing") {
     const results = await Promise.all(runtimes.map((rt, i) => rt.think(engine.observationFor(i))));
     engine.step(dt, results.map((r) => r.cmd));
+    matchLogger.ingest(engine);
     if (engine.phase === "intermission" && !autoMode) {
       // 手动模式：不等待 3 秒倒计时，直接进入“等待开始下一回合”
       engine.phase = "waiting";
@@ -175,6 +196,7 @@ async function tickOnce() {
   }
   if (engine.phase === "intermission") {
     engine.step(dt, []);
+    matchLogger.ingest(engine);
     if (engine.phase === "waiting") {
       if (autoMode) startNextRound();
       else broadcast();
@@ -234,8 +256,7 @@ function readBody(req, limit = 64 * 1024) {
     req.on("data", (c) => {
       size += c.length;
       if (size > limit) {
-        reject(new Error("请求体过大（上限 64KB）"));
-        req.destroy();
+        reject(Object.assign(new Error("请求体过大（上限 64KB）"), { status:413 }));
         return;
       }
       chunks.push(c);
@@ -254,7 +275,7 @@ async function readJsonBody(req, res) {
     }
     return body;
   } catch (err) {
-    sendJson(res, 400, { error: "请求体必须是 JSON：" + err.message });
+    sendJson(res, err.status || 400, { error: "请求体必须是 JSON：" + err.message });
     return null;
   }
 }
@@ -267,12 +288,26 @@ async function handleControl(req, res) {
   }
   const body = await readJsonBody(req, res);
   if (!body) return;
-  if (body.action === "start") {
+  if (body.action === "start" && Object.keys(body).length === 1) {
     const started = startNextRound();
     sendJson(res, 200, { ok: true, started, phase: engine.phase, round: engine.round, mapSeed: currentSeed });
     return;
   }
-  sendJson(res, 400, { error: "未知 action，目前支持 start" });
+  if (body.action === "end" && Object.keys(body).length === 1) {
+    const ended = engine.endRound("manual");
+    if (ended) {
+      matchLogger.ingest(engine);
+      if (engine.phase === "intermission" && !autoMode) {
+        engine.phase = "waiting";
+        engine.phaseTime = 0;
+      }
+      if (engine.phase === "finished") matchLogger.finish(engine, "finished");
+      broadcast();
+    }
+    sendJson(res, 200, { ok: true, ended, phase: engine.phase, round: engine.round });
+    return;
+  }
+  sendJson(res, 400, { error: "未知 action，目前支持 start / end" });
 }
 
 async function handleSettings(req, res) {
@@ -283,6 +318,9 @@ async function handleSettings(req, res) {
   const body = await readJsonBody(req, res);
   if (!body) return;
 
+  if (Object.keys(body).some(k => !["auto","fixedMap","rules","resetRules"].includes(k))) {
+    return sendJson(res, 400, { error:"未知设置字段" });
+  }
   // 先校验所有字段，再统一应用
   const next = { auto: autoMode, fixedMap };
   if (body.auto !== undefined) {
@@ -303,12 +341,11 @@ async function handleSettings(req, res) {
       return sendJson(res, 400, { error: "rules 必须是 { 参数名: 数字 } 对象" });
     }
     for (const [key, val] of Object.entries(body.rules)) {
-      if (!(key in TUNING)) {
+      if (!Object.hasOwn(TUNING, key)) {
         return sendJson(res, 400, { error: `未知参数 ${key}；可调参数：${Object.keys(TUNING).join(", ")}` });
       }
-      const n = Number(val);
-      if (!Number.isFinite(n)) return sendJson(res, 400, { error: `参数 ${key} 必须是数字` });
-      nextRules[key] = n;
+      if (!Number.isFinite(val)) return sendJson(res, 400, { error: `参数 ${key} 必须是数字` });
+      if (!body.resetRules) nextRules[key] = val;
     }
     nextRules = tuningValues(makeRules(nextRules));
   }
@@ -327,8 +364,7 @@ async function handleSettings(req, res) {
   }
   if (autoMode && !autoWas && (engine.phase === "idle" || engine.phase === "waiting")) {
     startNextRound();
-  }
-  broadcast();
+  } else broadcast();
   sendJson(res, 200, {
     ok: true,
     settings: {
@@ -344,6 +380,26 @@ async function handleSettings(req, res) {
       rules: tuningValues(engine.rules),
     },
   });
+}
+
+async function evaluate(res, run, opts, benchmark = false) {
+  // 读取请求体会让出事件循环，必须在最后一次 await 后原子地检查并占用。
+  if (evaluating) return sendJson(res, 429, { error:"已有校验/评测在进行中" });
+  if (res.destroyed) return;
+  evaluating = true;
+  const controller = new AbortController();
+  opts.signal = controller.signal;
+  res.once("close", () => controller.abort());
+  try {
+    const result = await run();
+    if (!res.destroyed) sendJson(res, 200, result);
+  } catch (err) {
+    if (!res.destroyed) {
+      sendJson(res, benchmark ? 400 : 500, { ok: false, error: err.message });
+    }
+  } finally {
+    evaluating = false;
+  }
 }
 
 async function handleValidate(req, res) {
@@ -365,37 +421,32 @@ async function handleValidate(req, res) {
   if (!body) return;
   const hasModule = typeof body.module === "string" && body.module.trim().length > 0;
   const hasCmd = typeof body.cmd === "string" && body.cmd.trim().length > 0;
-  if (hasModule === hasCmd) {
+  if (hasModule === hasCmd || ("module" in body && "cmd" in body)) {
     sendJson(res, 400, { error: "module 与 cmd 必须二选一" });
     return;
   }
+  if (Object.keys(body).some(k => !["module","cmd","timeoutMs","smokeSeconds"].includes(k))) {
+    return sendJson(res, 400, { error:"未知校验字段" });
+  }
   const opts = {};
-  if (body.smokeSeconds != null) {
-    const n = Number(body.smokeSeconds);
+  if (body.smokeSeconds !== undefined) {
+    const n = body.smokeSeconds;
     if (!Number.isFinite(n) || n < 5 || n > 60) {
       sendJson(res, 400, { error: "smokeSeconds 需在 5..60 之间" });
       return;
     }
     opts.smokeSeconds = n;
   }
-  if (body.timeoutMs != null) {
-    const n = Number(body.timeoutMs);
-    if (!Number.isFinite(n) || n < 20 || n > 1000) {
+  if (body.timeoutMs !== undefined) {
+    const n = body.timeoutMs;
+    if (!Number.isInteger(n) || n < 20 || n > 1000) {
       sendJson(res, 400, { error: "timeoutMs 需在 20..1000 之间" });
       return;
     }
     opts.timeoutMs = n;
   }
   const spec = hasModule ? { module: body.module.trim() } : { cmd: body.cmd.trim() };
-  evaluating = true;
-  try {
-    const report = await validateBot(spec, opts);
-    sendJson(res, 200, report);
-  } catch (err) {
-    sendJson(res, 500, { error: "校验过程出错：" + (err && err.message ? err.message : err) });
-  } finally {
-    evaluating = false;
-  }
+  return evaluate(res, () => validateBot(spec, opts), opts);
 }
 
 // ------------------------------ 评测 / 迭代环境接口 ------------------------------
@@ -440,21 +491,25 @@ async function handleBenchmark(req, res) {
   if (!body) return;
   const hasModule = typeof body.module === "string" && body.module.trim().length > 0;
   const hasCmd = typeof body.cmd === "string" && body.cmd.trim().length > 0;
-  if (hasModule === hasCmd) {
+  if (hasModule === hasCmd || ("module" in body && "cmd" in body)) {
     sendJson(res, 400, { error: "module 与 cmd 必须二选一" });
     return;
   }
-  const opts = { suite: body.suite || "quick", verbose: false };
-  if (body.suite != null && !(body.suite in SUITES)) {
+  if (Object.keys(body).some(k => !["module","cmd","suite","maps","ffaMaps","mode","rules","opponents","timeoutMs","includeRounds"].includes(k) || body[k] === null) ||
+      ("includeRounds" in body && typeof body.includeRounds !== "boolean")) {
+    return sendJson(res, 400, { error:"未知字段或字段类型错误" });
+  }
+  const opts = { suite: body.suite ?? "quick", verbose: false };
+  if (body.suite != null && (typeof body.suite !== "string" || !Object.hasOwn(SUITES,body.suite))) {
     sendJson(res, 400, { error: `未知 suite: ${body.suite}（可选：${Object.keys(SUITES).join(", ")}）` });
     return;
   }
   if (body.maps != null) {
-    if (!Array.isArray(body.maps)) return sendJson(res, 400, { error: "maps 必须是数字数组" });
+    if (!Array.isArray(body.maps) || !body.maps.every(Number.isInteger)) return sendJson(res, 400, { error: "maps 必须是数字数组" });
     opts.maps = body.maps;
   }
   if (body.ffaMaps != null) {
-    if (!Array.isArray(body.ffaMaps)) return sendJson(res, 400, { error: "ffaMaps 必须是数字数组" });
+    if (!Array.isArray(body.ffaMaps) || !body.ffaMaps.every(Number.isInteger)) return sendJson(res, 400, { error: "ffaMaps 必须是数字数组" });
     opts.ffaMaps = body.ffaMaps;
   }
   if (body.rules != null) {
@@ -469,22 +524,17 @@ async function handleBenchmark(req, res) {
     if (typeof body.mode !== "string") return sendJson(res, 400, { error: "mode 必须是 duel / ffa / both" });
     opts.mode = body.mode;
   }
-  if (body.timeoutMs != null) {
-    const n = Number(body.timeoutMs);
-    if (!Number.isFinite(n) || n < 20 || n > 1000) return sendJson(res, 400, { error: "timeoutMs 需在 20..1000 之间" });
+  if (body.timeoutMs !== undefined) {
+    const n = body.timeoutMs;
+    if (!Number.isInteger(n) || n < 20 || n > 1000) return sendJson(res, 400, { error: "timeoutMs 需在 20..1000 之间" });
     opts.timeoutMs = n;
   }
   const spec = hasModule ? { module: body.module.trim() } : { cmd: body.cmd.trim() };
-  evaluating = true;
-  try {
+  return evaluate(res, async () => {
     const report = await runBenchmark(spec, opts);
     if (!body.includeRounds) delete report.rounds;
-    sendJson(res, 200, report);
-  } catch (err) {
-    sendJson(res, 400, { ok: false, error: "评测失败：" + (err && err.message ? err.message : err) });
-  } finally {
-    evaluating = false;
-  }
+    return report;
+  }, opts, true);
 }
 
 // ------------------------------ 静态文件与路由 ------------------------------
@@ -518,9 +568,20 @@ async function handleStatic(req, res, pathname) {
 }
 
 async function handle(req, res) {
-  const url = new URL(req.url || "/", "http://localhost");
+  let url;
+  try { url = new URL(req.url || "/", "http://localhost"); }
+  catch { return sendJson(res, 400, { error: "路径不合法" }); }
   const pathname = url.pathname;
 
+  if (["/api/state","/api/stream","/api/health"].includes(pathname) && req.method !== "GET") {
+    return sendJson(res, 405, { error:"只支持 GET" });
+  }
+  if (req.method === "POST" && pathname.startsWith("/api/") && req.headers.origin) {
+    const origin = req.headers.origin;
+    if (origin !== "http://" + req.headers.host && origin !== "https://" + req.headers.host) {
+      return sendJson(res, 403, { error:"不接受跨站控制或评测请求" });
+    }
+  }
   if (pathname === "/api/stream") {
     res.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
@@ -531,7 +592,10 @@ async function handle(req, res) {
     res.write("retry: 500\n\n");
     res.write(`data: ${latest}\n\n`);
     clients.add(res);
-    req.on("close", () => clients.delete(res));
+    const heartbeat = setInterval(() => {
+      if (!res.writableNeedDrain) res.write(": keepalive\n\n");
+    }, 15000);
+    res.on("close", () => { clearInterval(heartbeat); clients.delete(res); });
     return;
   }
   if (pathname === "/api/state") {
@@ -582,6 +646,11 @@ const server = http.createServer((req, res) => {
   });
 });
 
+server.once("close", () => {
+  clearInterval(timer);
+  for (const rt of runtimes) rt.stop();
+});
+
 let listening = false;
 server.on("error", (err) => {
   if (!listening) {
@@ -594,6 +663,7 @@ server.on("error", (err) => {
 
 await new Promise((resolve, reject) => {
   server.listen(args.port, args.host, () => {
+    args.port = server.address().port;
     listening = true;
     resolve();
   });
@@ -618,6 +688,7 @@ console.log("  本机观战：" + `http://127.0.0.1:${args.port}`);
 for (const u of lanUrls(args.port)) console.log("  局域网观战：" + u);
 console.log("  观战页右侧面板：开始 / 自动连开 / 固定地图 / 坦克参数 / 恢复默认");
 console.log("  控制接口：POST /api/control {\"action\":\"start\"}  ·  POST /api/settings {\"auto\":true,\"fixedMap\":false,\"rules\":{...}}");
+console.log("  对局数据：每回合自动落盘到 " + MATCH_DATA_DIR + "/<matchId>/（round-*.json 含完整事件时间线与统计）");
 console.log("  校验接口：POST /api/validate  （默认仅本机；body: {\"module\":\"bots/xxx.mjs\"}）");
 console.log("  评测接口：POST /api/benchmark （默认仅本机；GET 同路径看套件/规则/参考机器人）");
 console.log("  实时数据：GET /api/state  ·  SSE /api/stream  ·  健康检查 /api/health");
@@ -625,11 +696,12 @@ console.log("  策略超时上限：" + args.timeoutMs + "ms/帧（BOT_TIMEOUT_M
 console.log("  按 Ctrl+C 结束");
 
 let shuttingDown = false;
-function shutdown() {
+async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   clearInterval(timer);
-  for (const rt of runtimes) rt.stop();
+  try { await matchLogger.close(engine, "shutdown"); } catch {}
+  stopBots();
   for (const c of clients) { try { c.end(); } catch {} }
   clients.clear();
   server.close(() => process.exit(0));

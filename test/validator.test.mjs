@@ -112,3 +112,44 @@ export async function think() { return { throttle: 0 }; }
   assert.equal(r6.ok, false);
   assert.equal(r6.checks.find((c) => c.id === "handshake").ok, false);
 });
+
+test("SDK 把日志导向 stderr，空返回、输出污染、异常参考进程不计为成功", async () => {
+  const { runBenchmark } = await import("../bench.mjs");
+  const good = await tempBot("_v_log", 'console.log("init log"); export function think(){return {}}');
+  assert.ok((await validateBot(good, {smokeSeconds:5,timeoutMs:300})).ok);
+  const bad = await tempBot("_v_null", 'export function think(){return null}');
+  assert.equal((await validateBot(bad)).ok,false);
+  const extra = await tempBot("_v_extra",'export function think(){return {damage:50}}');
+  for (const [candidate, opponent] of [[extra,"hunter"], [good,extra]]) {
+    const report = await runBenchmark(candidate,{mode:"duel",opponents:[opponent],maps:[0],rules:["default"]});
+    assert.equal(report.ok,false);
+    assert.equal(report.rating,null);
+    assert.match(report.error,/未知字段 damage/);
+    assert.equal(report.rounds.length,0);
+  }
+  const noisy = await tempBot("_v_noise",'process.stdout.write("x".repeat(70000)); export function think(){return {}}');
+  const report = await validateBot(noisy);
+  assert.equal(report.ok,false);
+  assert.match(JSON.stringify(report.checks),/64 KiB/);
+});
+
+test("拒绝双目标、越界软链接和副作用导入，取消能清理待响应请求", async () => {
+  const {symlink} = await import("node:fs/promises");
+  const {BotProcess,normalizeSpec} = await import("../bots.mjs");
+  const link = path.join(ROOT,"bots","_v_link.mjs");
+  await symlink("../engine.mjs",link);
+  tmpFiles.push(link);
+  assert.throws(()=>normalizeSpec({module:link},0));
+  assert.throws(()=>normalizeSpec({module:"bots/hunter.mjs",cmd:"other"},0));
+  const spec = await tempBot("_v_side",'import "../engine.mjs"; export function think(){return {}}');
+  assert.ok((await validateBot(spec)).checks.some(c=>c.id==="boundary" && !c.ok));
+  const slow = await tempBot("_v_wait",'export function think(){while(true){}}');
+  const ac = new AbortController();
+  const bot = new BotProcess(normalizeSpec(slow,0),{signal:ac.signal});
+  await bot.start();
+  const response = bot.think({});
+  ac.abort();
+  assert.equal((await response).dead,true);
+  assert.equal(bot.waiters.length,0);
+  bot.stop();
+});

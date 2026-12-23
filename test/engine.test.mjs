@@ -286,3 +286,155 @@ test("动态地图：用生成地图跑对抗，坦克不穿墙且不会卡死�
     }
   }
 });
+
+test("配置原子生效，结束后重开清分，非法时间不污染帧", () => {
+  const e = new GameEngine({ bots:makeBots(2), roundLimit:1 });
+  const map = generateMap(42);
+  e.configure({ rules:{ maxHp:160 }, walls:map.walls, mapSeed:42 });
+  assert.throws(() => e.configure({rules:{maxHp:220}, walls:[{t:NaN}]}));
+  assert.equal(e.mapSeed, 0);
+  assert.equal(e.rules.tank.maxHp, 100);
+  for (const dt of [0,NaN,Infinity,-1]) assert.throws(() => e.step(dt));
+  assert.equal(e.tick, 0);
+  e.roundTime = 90-DT;
+  e.step(DT);
+  assert.equal(e.startRound(), false);
+  e.restartMatch();
+  assert.equal(e.mapSeed, 42);
+  assert.equal(e.tanks[0].hp, 160);
+  assert.equal(e.stats.b0.score, 0);
+  assert.equal(e.lastRoundEnd, null);
+  assert.equal(e.tick, 0);
+  assert.deepEqual(e.events.map(v=>v.type), ["roundStart"]);
+});
+
+test("同帧互杀为平局，伤害只计实际扣血，每个事件只结算一次", () => {
+  const e = new GameEngine({bots:makeBots(2),rules:{damage:400},roundLimit:1});
+  Object.assign(e.tanks[0], {x:100,y:350,angle:0});
+  Object.assign(e.tanks[1], {x:140,y:350,angle:Math.PI});
+  e.step(DT, [{fire:true},{fire:true}]);
+  assert.equal(e.lastRoundEnd.reason, "draw");
+  assert.equal(e.lastRoundEnd.winnerId, null);
+  assert.equal(e.stats.b0.damage, 100);
+  for (const [type,count] of Object.entries({shot:2,hit:2,kill:2,roundEnd:1,matchEnd:1})) {
+    assert.equal(e.events.filter(v => v.type === type).length, count);
+  }
+  e.step(DT);
+  assert.deepEqual(e.events, []);
+  assert.equal(e.stats.b1.score, 60);
+});
+
+test("超时只比较本回合命中，90 秒及 3 秒间隔精确到帧", () => {
+  const e = new GameEngine({bots:makeBots(2)});
+  e.stats.b1.hits = 99;
+  for (let i=0;i<5400;i++) e.step(DT);
+  assert.equal(e.lastRoundEnd.winnerId, "b0");
+  for (let i=0;i<180;i++) e.step(DT);
+  assert.equal(e.phase,"waiting");
+  assert.equal(e.tick,5580);
+  e.startRound();
+  e.tanks[1].roundHits = 1;
+  e.roundTime = 90-DT;
+  e.step(DT);
+  assert.equal(e.lastRoundEnd.winnerId,"b1");
+});
+
+test("重合车体和贴边挤压能分离，冷却 0.55 秒正好 33 帧", () => {
+  const e = new GameEngine({bots:makeBots(2), rules: makeRules({ bounces: 0 })}); // 关掉反弹，避免子弹折返误伤影响冷却计数
+  for (const t of e.tanks) Object.assign(t,{x:16,y:250,angle:Math.PI});
+  const shots = [];
+  for (let i=0;i<67;i++) {
+    e.step(DT,[{fire:true},idle]);
+    if (e.events.some(v=>v.type==="shot")) shots.push(i);
+  }
+  assert.deepEqual(shots,[0,33,66]);
+  assert.ok(e.tanks[1].x-e.tanks[0].x >= 31.999);
+});
+
+test("子弹反弹：撞墙反射、反弹次数用尽/射程耗尽后消失", () => {
+  const wall = [{ x1: 300, y1: 100, x2: 300, y2: 600, t: 16 }]; // 竖墙
+  // 1) 反弹 1 次后命中右侧坦克
+  const e = new GameEngine({ bots: makeBots(2), rules: makeRules({ bounces: 1, range: 1200 }), walls: wall });
+  Object.assign(e.tanks[0], { x: 400, y: 350, angle: Math.PI, turretAngle: 0 });
+  Object.assign(e.tanks[1], { x: 520, y: 350, angle: Math.PI, turretAngle: 0 });
+  let bounces = 0, shots = 0;
+  for (let i = 0; i < 180 && e.phase === "playing"; i++) {
+    e.step(DT, [{ fire: i === 0 }, idle]);
+    shots += e.events.filter((ev) => ev.type === "shot").length;
+    bounces += e.events.filter((ev) => ev.type === "bounce" && ev.ownerId === "b0").length;
+  }
+  assert.equal(shots, 1);
+  assert.equal(bounces, 1);
+  assert.equal(e.tanks[1].alive, false);
+  assert.equal(e.lastRoundEnd.winnerId, "b0");
+  assert.equal(e.stats.b0.hits, 1);
+  assert.equal(e.stats.b0.score, 160); // 命中 10 + 击毁 50 + 回合胜者 100
+
+  // 2) 射程耗尽：反弹一次后距离不够，未命中便消失
+  const e2 = new GameEngine({ bots: makeBots(2), rules: makeRules({ bounces: 5, range: 250 }), walls: wall });
+  Object.assign(e2.tanks[0], { x: 400, y: 350, angle: Math.PI, turretAngle: 0 });
+  Object.assign(e2.tanks[1], { x: 520, y: 350, angle: Math.PI, turretAngle: 0 });
+  let bounce2 = 0;
+  for (let i = 0; i < 180 && e2.phase === "playing"; i++) {
+    e2.step(DT, [{ fire: i === 0 }, idle]);
+    bounce2 += e2.events.filter((ev) => ev.type === "bounce" && ev.ownerId === "b0").length;
+  }
+  assert.equal(e2.tanks[1].alive, true);
+  assert.equal(e2.stats.b0.hits, 0);
+  assert.equal(bounce2, 1);
+  assert.equal(e2.bullets.length, 0);
+
+  // 3) 0 次反弹：撞墙直接消失
+  const e3 = new GameEngine({ bots: makeBots(2), rules: makeRules({ bounces: 0 }), walls: wall });
+  Object.assign(e3.tanks[0], { x: 400, y: 350, angle: Math.PI, turretAngle: 0 });
+  Object.assign(e3.tanks[1], { x: 520, y: 350, angle: Math.PI, turretAngle: 0 });
+  let wallHits = 0, bounce3 = 0;
+  for (let i = 0; i < 120; i++) {
+    e3.step(DT, [{ fire: i === 0 }, idle]);
+    wallHits += e3.events.filter((ev) => ev.type === "wallHit" && ev.ownerId === "b0").length;
+    bounce3 += e3.events.filter((ev) => ev.type === "bounce").length;
+  }
+  assert.equal(bounce3, 0);
+  assert.equal(wallHits, 1);
+  assert.equal(e3.tanks[1].alive, true);
+});
+
+test("手动结束回合与可调回合时限", () => {
+  const e = new GameEngine({ bots: makeBots(3), roundLimit: 1, rules: makeRules({ timeLimit: 15 }) });
+  assert.equal(e.snapshot().timeLimit, 15);
+  assert.equal(e.observationFor(0).rules.round.timeLimit, 15);
+  e.tanks[0].hp = 50;
+  e.tanks[1].hp = 80;
+  e.tanks[2].hp = 30;
+  assert.equal(e.endRound("manual"), true);
+  assert.equal(e.phase, "finished");
+  assert.equal(e.lastRoundEnd.reason, "manual");
+  assert.equal(e.lastRoundEnd.winnerId, "b1"); // 按当前血量判胜
+  assert.equal(e.stats.b1.score, 100);
+  assert.equal(e.endRound("manual"), false);
+
+  const idleEngine = new GameEngine({ bots: makeBots(2), autoStart: false });
+  assert.equal(idleEngine.endRound("manual"), false);
+
+  // 回合时限到达后按 timeout 结算
+  const e2 = new GameEngine({ bots: makeBots(2), rules: makeRules({ timeLimit: 15 }) });
+  for (let i = 0; i < 15 * RULES.tickRate; i++) e2.step(DT, [idle, idle]);
+  assert.equal(e2.phase, "intermission");
+  assert.equal(e2.lastRoundEnd.reason, "timeout");
+  assert.ok(Math.abs(e2.roundTime - 15) < 1e-6);
+});
+
+test("参数表包含反弹次数、子弹射程与回合时限", () => {
+  assert.equal(TUNING.bounces.default, 2);
+  assert.equal(TUNING.range.default, 1200);
+  assert.equal(TUNING.timeLimit.default, 90);
+  const r = makeRules({ bounces: 99, range: 50, timeLimit: 1000 });
+  assert.equal(r.bullet.bounces, 6);
+  assert.equal(r.bullet.range, 200);
+  assert.equal(r.round.timeLimit, 300);
+  const d = makeRules();
+  assert.equal(d.bullet.bounces, 2);
+  assert.equal(d.bullet.range, 1200);
+  assert.equal(d.round.timeLimit, 90);
+  assert.equal("life" in d.bullet, false);
+});

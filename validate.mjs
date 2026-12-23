@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
 import { GameEngine, RULES, makeRules, tuningValues } from "./engine.mjs";
 import { generateMap } from "./maps.mjs";
-import { BOTS_DIR, BotProcess, ROOT, createBots, normalizeSpec, parseTimeout } from "./bots.mjs";
+import { BOTS_DIR, BotProcess, ROOT, createBots, normalizeSpec, parseTimeout, resolveModulePath, stopBots } from "./bots.mjs";
 
 const ALLOWED_KEYS = new Set(["throttle", "turn", "turret", "fire"]);
 
@@ -39,12 +39,11 @@ export function checkCommand(raw) {
 // JS 策略的静态边界：相对 import 不能越出 bots/ 目录；node: 内置模块允许。
 async function checkModuleBoundary(abs) {
   const src = await readFile(abs, "utf8");
-  const specs = [...src.matchAll(/(?:from\s*|import\s*\(\s*)["']([^"']+)["']/g)].map((m) => m[1]);
+  const specs = [...src.matchAll(/(?:from\s*|import\s*(?:\(\s*)?)["']([^"']+)["']/g)].map((m) => m[1]);
   for (const s of specs) {
     if (!s.startsWith(".")) continue;
     const target = path.resolve(path.dirname(abs), s);
-    const rel = path.relative(BOTS_DIR, target);
-    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    try { resolveModulePath(target); } catch {
       return { ok: false, detail: `不允许从 bots/ 外部导入文件: ${s}` };
     }
   }
@@ -54,7 +53,7 @@ async function checkModuleBoundary(abs) {
 const DEFAULT_OPPONENTS = [{ module: "./bots/hunter.mjs" }, { module: "./bots/dodger.mjs" }];
 
 export async function validateBot(rawSpec, options = {}) {
-  const timeoutMs = options.timeoutMs ?? parseTimeout();
+  const timeoutMs = parseTimeout(options.timeoutMs);
   const smokeSeconds = Number.isFinite(Number(options.smokeSeconds)) && Number(options.smokeSeconds) > 0
     ? Math.min(60, Number(options.smokeSeconds))
     : 20;
@@ -81,7 +80,7 @@ export async function validateBot(rawSpec, options = {}) {
       report.latency = {
         samples: sorted.length,
         avgMs: round(sorted.reduce((a, b) => a + b, 0) / sorted.length, 3),
-        p95Ms: round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))], 3),
+        p95Ms: round(sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)], 3),
         maxMs: round(last, 3),
         timeoutMs,
       };
@@ -100,6 +99,7 @@ export async function validateBot(rawSpec, options = {}) {
     fail("spec", "策略配置", cleanError(err.message));
     return finish();
   }
+  pass("spec", "策略配置", "配置有效");
   spec.id = "cand";
   report.kind = spec.kind;
   report.source = spec.kind === "module" ? path.relative(ROOT, spec.module) : spec.cmd;
@@ -114,7 +114,7 @@ export async function validateBot(rawSpec, options = {}) {
     pass("boundary", "模块边界", boundary.detail);
   }
 
-  const candidate = new BotProcess(spec, { timeoutMs, verbose: false });
+  const candidate = new BotProcess(spec, { timeoutMs, verbose: false, signal: options.signal });
   let opponents = [];
   try {
     try {
@@ -145,7 +145,7 @@ export async function validateBot(rawSpec, options = {}) {
       const res = await candidate.think(fixtureObs);
       latencySamples.push(performance.now() - t0);
       if (res.timeout) contractError = `第 ${i + 1} 次响应超过 ${timeoutMs}ms`;
-      else if (res.dead) contractError = `进程提前退出：${candidate.exitInfo || "未知原因"}`;
+      else if (res.dead || candidate.dead) contractError = `进程提前退出：${candidate.exitInfo || "未知原因"}`;
       else if (res.error) contractError = res.error;
       else {
         const verdict = checkCommand(res.raw);
@@ -161,7 +161,7 @@ export async function validateBot(rawSpec, options = {}) {
 
     // 冒烟对局：候选 + 参考机器人跑真实规则
     try {
-      opponents = await createBots(options.opponents ?? DEFAULT_OPPONENTS, { timeoutMs, verbose: false });
+      opponents = await createBots(options.opponents ?? DEFAULT_OPPONENTS, { timeoutMs, verbose: false, signal: options.signal });
     } catch (err) {
       fail("smoke", "冒烟对局", `参考机器人启动失败：${cleanError(err.message)}`);
       return finish();
@@ -177,7 +177,7 @@ export async function validateBot(rawSpec, options = {}) {
       roundLimit: 1,
       walls: smokeMap.walls,
       mapSeed: smokeMap.seed,
-      rules: makeRules({ speed: 190, turnSpeed: 3.0, turretSpeed: 5.0, fireCooldown: 0.6, bulletSpeed: 520, damage: 25, maxHp: 120 }),
+      rules: makeRules({ speed: 190, turnSpeed: 3.0, turretSpeed: 5.0, fireCooldown: 0.6, bulletSpeed: 520, damage: 25, maxHp: 120, bounces: 1, range: 900, timeLimit: 60 }),
     });
     const dt = 1 / RULES.tickRate;
     const maxTicks = Math.round(smokeSeconds * RULES.tickRate);
@@ -188,13 +188,18 @@ export async function validateBot(rawSpec, options = {}) {
       const candP = candidate.think(engine.observationFor(0)).then((res) => ({ res, ms: performance.now() - t0 }));
       const oppP = opponents.map((o, i) => o.think(engine.observationFor(i + 1)));
       const [candOut, ...oppOuts] = await Promise.all([candP, ...oppP]);
+      const failed = oppOuts.findIndex(o => o.dead || o.timeout || o.error || !checkCommand(o.raw).ok);
+      if (failed >= 0) {
+        protocolError = `第 ${ticksPlayed} 帧参考机器人 ${opponents[failed].name} 响应异常`;
+        break;
+      }
       const res = candOut.res;
       latencySamples.push(candOut.ms);
       if (res.timeout) {
         protocolError = `第 ${ticksPlayed} 帧响应超过 ${timeoutMs}ms`;
         break;
       }
-      if (res.dead) {
+      if (res.dead || candidate.dead) {
         protocolError = `对局中进程退出：${candidate.exitInfo || "未知原因"}`;
         break;
       }
@@ -256,13 +261,21 @@ function parseCli(argv) {
   const out = { json: false, all: false, smokeSeconds: 20, timeoutMs: undefined, target: null, cmd: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (["--smoke","--timeout","--cmd"].includes(a) &&
+        (!argv[i+1]?.trim() || argv[i+1].startsWith("--"))) throw new Error(a + " 缺少值");
     if (a === "--json") out.json = true;
     else if (a === "--all") out.all = true;
     else if (a === "--smoke") out.smokeSeconds = Number(argv[++i]);
     else if (a === "--timeout") out.timeoutMs = Number(argv[++i]);
     else if (a === "--cmd") out.cmd = argv[++i];
     else if (a === "--help" || a === "-h") out.help = true;
-    else if (!out.target) out.target = a;
+    else if (!out.target && !a.startsWith("-")) out.target = a;
+    else throw new Error("未知或多余参数 " + a);
+  }
+  if (!out.help && ([out.target, out.cmd, out.all].filter(Boolean).length !== 1 ||
+      !(out.smokeSeconds >= 5 && out.smokeSeconds <= 60) ||
+      (out.timeoutMs !== undefined && !(out.timeoutMs >= 10 && out.timeoutMs <= 5000)))) {
+    throw new Error("请选择一个目标，smoke 5..60 秒，timeout 10..5000 毫秒");
   }
   return out;
 }
@@ -320,5 +333,11 @@ async function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await main();
+  process.once("SIGINT", () => { stopBots(); process.exit(130); });
+  process.once("SIGTERM", () => { stopBots(); process.exit(143); });
+  try { await main(); } catch (err) {
+    if (process.argv.includes("--json")) console.log(JSON.stringify({ ok:false, error:err.message }));
+    else console.error(err.message, USAGE);
+    process.exitCode = 2;
+  }
 }

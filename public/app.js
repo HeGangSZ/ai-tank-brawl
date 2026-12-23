@@ -13,6 +13,7 @@ const overlayEl = document.getElementById("overlay");
 const overlayCardEl = document.getElementById("overlayCard");
 const statusEl = document.getElementById("status");
 const startBtn = document.getElementById("startBtn");
+const endBtn = document.getElementById("endBtn");
 const autoToggle = document.getElementById("autoToggle");
 const fixedMapToggle = document.getElementById("fixedMapToggle");
 const mapSeedLabel = document.getElementById("mapSeedLabel");
@@ -126,20 +127,20 @@ function updateOverlay() {
   const phase = state.phase;
   if (phase === "idle") {
     setCard(
-      `<div class="ov-kicker">AI 坦克激荡</div><div class="ov-title">准备就绪</div><div class="ov-sub">点击右侧「开始」，或打开「自动连开」</div>`,
+      `<div class="ov-kicker">AI 坦克激荡</div><div class="ov-title">准备就绪</div><div class="ov-sub">点击「开始」，或打开「自动连开」</div>`,
       true
     );
   } else if (phase === "intermission") {
-    const roundEnd = lastRoundEnd || state.lastRoundEnd || null;
+    const roundEnd = state.lastRoundEnd || lastRoundEnd || null;
     setCard(
       `<div class="ov-kicker">ROUND ${state.round} 结束</div>${winnerTitle(roundEnd)}<div class="ov-sub">下一回合 ${Math.max(0, state.phaseTime || 0).toFixed(1)}s</div>`,
       true
     );
   } else if (phase === "waiting") {
-    const roundEnd = lastRoundEnd || state.lastRoundEnd || null;
+    const roundEnd = state.lastRoundEnd || lastRoundEnd || null;
     const ended = state.roundLimit > 0 && state.round >= state.roundLimit;
     setCard(
-      `<div class="ov-kicker">ROUND ${state.round} 结束</div>${winnerTitle(roundEnd)}<div class="ov-sub">等待开始 · 点击右侧「${ended ? "重新开始" : "开始下一回合"}」</div>`,
+      `<div class="ov-kicker">ROUND ${state.round} 结束</div>${winnerTitle(roundEnd)}<div class="ov-sub">等待开始 · 点击「${ended ? "重新开始" : "开始下一回合"}」</div>`,
       true
     );
   } else if (phase === "finished") {
@@ -236,14 +237,25 @@ function renderHeader() {
 const tuneInputs = new Map();
 let tuningBuilt = false;
 
-async function postJson(url, body) {
+// 参数、重置、开始必须按操作顺序到达宿主。
+let requests = Promise.resolve();
+let posting = 0;
+function postJson(url, body) {
+  posting++;
+  requests = requests.then(() => submit(url, body)).finally(() => {
+    posting--;
+    if (!posting) syncControls();
+  });
+  return requests;
+}
+async function submit(url, body) {
   try {
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const data = await res.json().catch(() => ({}));
+    const data = await res.json();
     if (!res.ok) showHintError(data.error || `请求失败（${res.status}）`);
     return data;
   } catch (err) {
@@ -257,7 +269,7 @@ function showHintError(msg) {
   applyHint.textContent = "⚠ " + msg;
   applyHint.classList.add("warn");
   clearTimeout(hintErrorTimer);
-  hintErrorTimer = setTimeout(() => { if (state) syncTunables(); }, 2600);
+  hintErrorTimer = setTimeout(() => { hintErrorTimer = null; if (state) syncTunables(); }, 2600);
 }
 
 function buildTunables(tuning) {
@@ -279,6 +291,7 @@ function buildTunables(tuning) {
     const range = row.querySelector(".tune-range");
     const number = row.querySelector(".tune-number");
     for (const el of [range, number]) {
+      el.setAttribute("aria-label", meta.label + (el === range ? "滑条" : "数值"));
       el.min = meta.min; el.max = meta.max; el.step = meta.step;
     }
     range.addEventListener("input", () => { number.value = range.value; });
@@ -286,12 +299,13 @@ function buildTunables(tuning) {
       postJson("/api/settings", { rules: { [meta.key]: Number(range.value) } });
     });
     number.addEventListener("change", () => {
-      const v = Number(number.value);
-      if (!Number.isFinite(v)) { syncTunables(); return; }
-      const clamped = Math.max(meta.min, Math.min(meta.max, v));
+      const v = number.valueAsNumber;
+      if (!Number.isFinite(v)) { number.value = range.value; showHintError("请输入有效数字"); return; }
+      const clamped = Number(Math.max(meta.min, Math.min(meta.max, Math.round(v / meta.step + 1e-10) * meta.step)).toFixed(3));
       number.value = clamped;
       postJson("/api/settings", { rules: { [meta.key]: clamped } });
     });
+    number.addEventListener("blur", () => { if (!posting) syncTunables(); });
     tunablesEl.appendChild(row);
     tuneInputs.set(meta.key, { row, range, number, meta });
   }
@@ -305,14 +319,17 @@ function syncTunables() {
   let pendingDiff = false;
   for (const [key, { row, range, number, meta }] of tuneInputs) {
     const val = Number(pending[key]);
-    if (document.activeElement !== range) range.value = val;
-    if (document.activeElement !== number) number.value = Number(val.toFixed(3));
+    if (!range.matches(":active")) {
+      range.value = val;
+      if (document.activeElement !== number) number.value = Number(val.toFixed(3));
+    }
     const cur = state.rules[meta.target] ? state.rules[meta.target][meta.prop] : val;
     const changed = Math.abs(cur - val) > 1e-6;
     row.classList.toggle("changed", changed);
     row.classList.toggle("custom", Math.abs(val - meta.default) > 1e-6);
     if (changed) pendingDiff = true;
   }
+  if (hintErrorTimer) return;
   if (state.phase === "idle") {
     applyHint.textContent = "点击「开始」按当前参数开局；修改立即生效";
     applyHint.classList.remove("warn");
@@ -329,7 +346,7 @@ function syncTunables() {
 }
 
 function syncControls() {
-  if (!state || !state.settings) return;
+  if (posting || !state || !state.settings) return;
   const s = state.settings;
   autoToggle.checked = !!s.auto;
   fixedMapToggle.checked = !!s.fixedMap;
@@ -342,6 +359,7 @@ function syncControls() {
     startBtn.disabled = false;
   } else if (state.phase === "finished") { startBtn.textContent = "重新开始"; startBtn.disabled = false; }
   else { startBtn.textContent = "开始"; startBtn.disabled = false; }
+  endBtn.disabled = state.phase !== "playing";
   mapSeedLabel.textContent = seedLabel(state.mapSeed);
   mapModeLabel.textContent = s.fixedMap ? "固定" : (Number(state.mapSeed) === 0 ? "默认" : "随机");
   resetRulesBtn.disabled = false;
@@ -352,6 +370,12 @@ startBtn.addEventListener("click", async () => {
   if (startBtn.disabled) return;
   startBtn.disabled = true;
   await postJson("/api/control", { action: "start" });
+  if (state) syncControls();
+});
+endBtn.addEventListener("click", async () => {
+  if (endBtn.disabled) return;
+  endBtn.disabled = true;
+  await postJson("/api/control", { action: "end" });
   if (state) syncControls();
 });
 autoToggle.addEventListener("change", () => {
@@ -395,14 +419,16 @@ function handleEvent(ev, color) {
     addSparks(ev.x, ev.y, "#ffffff", 6, 120, 0.4, 2);
     addSmoke(ev.x, ev.y, 7, 30, 0.95);
     shake = Math.max(shake, 5);
-  } else if (ev.type === "wallHit") { addSparks(ev.x, ev.y, "#4b5563", 4, 95, 0.22, 1.8); }
+  } else if (ev.type === "bounce") { addRing(ev.x, ev.y, color, 4, 18, 0.18); addSparks(ev.x, ev.y, color, 3, 100, 0.2, 1.8); }
+  else if (ev.type === "wallHit") { addSparks(ev.x, ev.y, "#4b5563", 4, 95, 0.22, 1.8); }
 }
 
 function ingest(s) {
   const now = performance.now();
   const prev = state;
   state = s;
-  const events = Array.isArray(s.events) ? s.events : [];
+  const repeated = prev && prev.tick === s.tick && prev.round === s.round && prev.phase === s.phase;
+  const events = !repeated && Array.isArray(s.events) ? s.events : [];
   const roundJustStarted = events.some((e) => e.type === "roundStart");
 
   for (const t of s.tanks) {
@@ -440,6 +466,7 @@ function ingest(s) {
     if (ev.type === "shot") handleEvent(ev, ev.color || colorOf(ev.ownerId));
     else if (ev.type === "hit") handleEvent(ev, colorOf(ev.targetId));
     else if (ev.type === "kill") handleEvent(ev, ev.color || colorOf(ev.targetId));
+    else if (ev.type === "bounce") handleEvent(ev, colorOf(ev.ownerId));
     else if (ev.type === "wallHit") handleEvent(ev, "#4b5563");
     else if (ev.type === "roundStart") banner = { text: `ROUND ${ev.round}`, start: now, until: now + 1400 };
     else if (ev.type === "roundEnd") lastRoundEnd = ev;

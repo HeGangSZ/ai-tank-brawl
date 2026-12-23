@@ -3,3 +3,7 @@ bench-history.jsonl
 *.log
 .DS_Store
 node_modules/
+data/matches/*
+!data/matches/README.md
+data/bench/*
+!data/bench/README.md

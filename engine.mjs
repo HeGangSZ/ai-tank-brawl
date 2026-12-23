@@ -24,7 +24,8 @@ export const RULES = Object.freeze({
     speed: 480,          // px/s
     radius: 4.5,
     damage: 100,         // 默认与坦克血量相同：一击必杀
-    life: 3.0,           // s
+    bounces: 2,          // 最多反弹次数（撞墙/边界反弹，用完后再撞墙即消失）
+    range: 1200,         // 子弹总飞行距离上限（px），超出即消失
   }),
   round: Object.freeze({
     timeLimit: 90,       // s，超时按剩余血量判胜
@@ -46,6 +47,9 @@ const TUNABLES = {
   bulletSpeed:  { label: "子弹速度", unit: "px/s",  min: 240,  max: 900, step: 10,   default: 480, target: "bullet", prop: "speed" },
   damage:       { label: "子弹伤害", unit: "",      min: 5,    max: 400, step: 5,    default: 100, target: "bullet", prop: "damage" },
   maxHp:        { label: "坦克血量", unit: "",      min: 40,   max: 400, step: 10,   default: 100, target: "tank",   prop: "maxHp" },
+  bounces:      { label: "反弹次数", unit: "次",    min: 0,    max: 6,   step: 1,    default: 2,   target: "bullet", prop: "bounces" },
+  range:        { label: "子弹射程", unit: "px",    min: 200,  max: 2400, step: 50,  default: 1200, target: "bullet", prop: "range" },
+  timeLimit:    { label: "回合时限", unit: "秒",    min: 10,   max: 300, step: 5,    default: 90,  target: "round",  prop: "timeLimit" },
 };
 
 export const TUNING = Object.freeze(
@@ -71,10 +75,10 @@ export function makeRules(overrides = {}) {
   if (overrides && typeof overrides === "object") {
     for (const [key, meta] of Object.entries(TUNING)) {
       if (overrides[key] === undefined || overrides[key] === null) continue;
-      let v = Number(overrides[key]);
+      let v = overrides[key];
       if (!Number.isFinite(v)) continue;
       v = Math.max(meta.min, Math.min(meta.max, v));
-      v = Math.round(v / meta.step) * meta.step;
+      v = Math.round(v / meta.step + 1e-10) * meta.step;
       v = Math.max(meta.min, Math.min(meta.max, v));
       rules[meta.target][meta.prop] = Math.round(v * 1000) / 1000;
     }
@@ -96,6 +100,7 @@ function normalizeRules(input) {
       ...RULES,
       tank: { ...RULES.tank, ...(input.tank || {}) },
       bullet: { ...RULES.bullet, ...(input.bullet || {}) },
+      round: { ...RULES.round, ...(input.round || {}) },
     };
     const flat = {};
     for (const [key, meta] of Object.entries(TUNING)) flat[key] = merged[meta.target][meta.prop];
@@ -105,10 +110,16 @@ function normalizeRules(input) {
 }
 
 function normalizeWalls(walls) {
-  if (!Array.isArray(walls) || walls.length === 0) return DEFAULT_WALLS;
-  return Object.freeze(
-    walls.map((w) => Object.freeze({ x1: Number(w.x1), y1: Number(w.y1), x2: Number(w.x2), y2: Number(w.y2), t: Number(w.t) }))
-  );
+  if (!Array.isArray(walls)) throw new TypeError("walls 必须是数组");
+  if (walls.length === 0) return DEFAULT_WALLS;
+  return Object.freeze(walls.map(({ x1, y1, x2, y2, t }) => {
+    if (![x1,y1,x2,y2,t].every(Number.isFinite) || t <= 0 ||
+        Math.min(x1,x2,y1,y2) < t/2 || Math.max(x1,x2) > ARENA.width-t/2 ||
+        Math.max(y1,y2) > ARENA.height-t/2 || (x1 === x2 && y1 === y2)) {
+      throw new RangeError("墙体尺寸或坐标非法");
+    }
+    return Object.freeze({ x1, y1, x2, y2, t });
+  }));
 }
 
 function clone(obj) {
@@ -131,7 +142,7 @@ export function normAngle(a) {
 
 // 宿主对策略命令的唯一入口：只接受 4 个字段，数值裁剪到合法区间，未知字段直接丢弃。
 export function sanitizeCommand(raw) {
-  if (!raw || typeof raw !== "object") {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return { throttle: 0, turn: 0, turret: 0, fire: false };
   }
   return {
@@ -189,10 +200,13 @@ function pointInWall(x, y, pad, walls) {
 }
 
 export class GameEngine {
+  #pending = {};
+
   constructor({ bots, roundLimit = 0, rules = RULES, walls = DEFAULT_WALLS, mapSeed = 0, autoStart = true }) {
     if (!Array.isArray(bots) || bots.length < 2) throw new Error("至少需要 2 个机器人");
     if (bots.length > RULES.maxBots) throw new Error(`最多支持 ${RULES.maxBots} 个机器人`);
-    this.roundLimit = roundLimit > 0 ? Math.floor(roundLimit) : 0;
+    if (!Number.isSafeInteger(roundLimit) || roundLimit < 0) throw new RangeError("回合上限非法");
+    this.roundLimit = roundLimit;
     this.rules = normalizeRules(rules);
     this.walls = normalizeWalls(walls);
     this.mapSeed = Number.isFinite(Number(mapSeed)) ? Number(mapSeed) >>> 0 : 0;
@@ -207,7 +221,8 @@ export class GameEngine {
       vx: 0, vy: 0,
       cmd: { throttle: 0, turn: 0, turret: 0, fire: false },
     }));
-    this.stats = {};
+    if (new Set(this.tanks.map(t => t.id)).size !== bots.length) throw new Error("机器人 id 重复");
+    this.stats = Object.create(null);
     for (const t of this.tanks) {
       this.stats[t.id] = { score: 0, kills: 0, deaths: 0, damage: 0, hits: 0, roundsWon: 0 };
     }
@@ -227,15 +242,16 @@ export class GameEngine {
 
   // 宿主在每回合开始前设置下一回合要用的规则/地图（当前回合不受影响）。
   configure({ rules, walls, mapSeed } = {}) {
-    if (rules !== undefined) this.rules = normalizeRules(rules);
-    if (walls !== undefined) this.walls = normalizeWalls(walls);
-    if (mapSeed !== undefined) this.mapSeed = Number(mapSeed) >>> 0;
+    const next = { ...this.#pending };
+    if (rules !== undefined) next.rules = normalizeRules(rules);
+    if (walls !== undefined) next.walls = normalizeWalls(walls);
+    if (mapSeed !== undefined) next.mapSeed = Number(mapSeed) >>> 0;
     if (this.phase === "idle") {
-      for (const t of this.tanks) {
-        t.maxHp = this.rules.tank.maxHp;
-        t.hp = t.maxHp;
-        t.cooldown = 0;
-      }
+      Object.assign(this, next);
+      this.#pending = {};
+      this.#previewIdle();
+    } else {
+      this.#pending = next;
     }
     return this;
   }
@@ -257,7 +273,9 @@ export class GameEngine {
 
   // 开始下一回合（回合号 +1），使用当前 this.rules / this.walls。
   startRound() {
-    if (this.phase === "playing" || this.phase === "intermission") return false;
+    if (this.phase !== "idle" && this.phase !== "waiting") return false;
+    Object.assign(this, this.#pending);
+    this.#pending = {};
     this.round += 1;
     this.phase = "playing";
     this.roundTime = 0;
@@ -275,6 +293,7 @@ export class GameEngine {
       t.cooldown = 0;
       t.vx = 0; t.vy = 0;
       t.cmd = { throttle: 0, turn: 0, turret: 0, fire: false };
+      t.roundHits = 0;
       spawns.push({ id: t.id, x: t.x, y: t.y, angle: t.angle });
     }
     this.events.push({ type: "roundStart", round: this.round, mapSeed: this.mapSeed, spawns });
@@ -300,6 +319,7 @@ export class GameEngine {
   }
 
   step(dt, commands = []) {
+    if (!Number.isFinite(dt) || dt <= 0) throw new RangeError("dt 必须是正有限数");
     this.events = [];
     const R = this.rules;
 
@@ -307,7 +327,7 @@ export class GameEngine {
       this.phaseTime -= dt;
       this.tick += 1;
       this.time += dt;
-      if (this.phaseTime <= 0) {
+      if (this.phaseTime <= 1e-9) {
         this.phaseTime = 0;
         this.phase = "waiting";
         this.events.push({ type: "intermissionOver", round: this.round });
@@ -324,7 +344,7 @@ export class GameEngine {
       if (!t.alive) { t.vx = 0; t.vy = 0; continue; }
       const c = t.cmd;
       t.px = t.x; t.py = t.y;
-      t.cooldown = Math.max(0, t.cooldown - dt);
+      t.cooldown = t.cooldown <= dt + 1e-9 ? 0 : t.cooldown - dt;
       t.angle = normAngle(t.angle + c.turn * R.tank.turnSpeed * dt);
       t.turretAngle = normAngle(t.turretAngle + c.turret * R.tank.turretSpeed * dt);
       const speed = c.throttle >= 0
@@ -337,29 +357,29 @@ export class GameEngine {
 
     // 3) 坦克互相挤开（圆形碰撞）
     const minDist = R.tank.radius * 2;
-    for (let i = 0; i < this.tanks.length; i++) {
-      const a = this.tanks[i];
-      if (!a.alive) continue;
-      for (let j = i + 1; j < this.tanks.length; j++) {
-        const b = this.tanks[j];
-        if (!b.alive) continue;
-        let dx = b.x - a.x;
-        let dy = b.y - a.y;
-        let d = Math.hypot(dx, dy);
-        if (d >= minDist) continue;
-        if (d < 1e-6) { dx = 1; dy = 0; d = 1; }
-        const push = (minDist - d) / 2;
-        const nx = dx / d;
-        const ny = dy / d;
-        a.x -= nx * push; a.y -= ny * push;
-        b.x += nx * push; b.y += ny * push;
+    // 一侧被墙挡住时，重复分离并修正边界，直到没有重叠或达到迭代上限。
+    for (let pass = 0; pass < 10; pass++) {
+      let overlap = false;
+      for (let i = 0; i < this.tanks.length; i++) {
+        const a = this.tanks[i];
+        if (!a.alive) continue;
+        for (let j = i + 1; j < this.tanks.length; j++) {
+          const b = this.tanks[j];
+          if (!b.alive) continue;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const d = Math.hypot(dx, dy);
+          if (d >= minDist) continue;
+          overlap = true;
+          const push = (minDist - d) / 2;
+          const nx = d ? dx / d : 1;
+          const ny = d ? dy / d : 0;
+          a.x -= nx * push; a.y -= ny * push;
+          b.x += nx * push; b.y += ny * push;
+        }
       }
-    }
-    for (const t of this.tanks) {
-      if (!t.alive) continue;
-      resolveTankAgainstWorld(t, R.tank.radius, this.walls);
-      t.vx = (t.x - t.px) / dt;
-      t.vy = (t.y - t.py) / dt;
+      if (!overlap) break;
+      for (const t of this.tanks) if (t.alive) resolveTankAgainstWorld(t, R.tank.radius, this.walls);
     }
     // 挤开后再修正一次，避免被推进墙里
     for (const t of this.tanks) {
@@ -382,28 +402,77 @@ export class GameEngine {
         vx: Math.cos(tw) * R.bullet.speed,
         vy: Math.sin(tw) * R.bullet.speed,
         owner: t.id, ownerIndex: t.index,
-        life: R.bullet.life,
+        bouncesLeft: R.bullet.bounces,
+        traveled: 0,
+        range: R.bullet.range,
       });
       this.events.push({ type: "shot", x: bx, y: by, angle: tw, color: t.color, ownerId: t.id });
     }
 
-    // 5) 子弹推进与碰撞（分 2 个子步，避免穿透）
+    // 5) 子弹推进、反弹与碰撞（按 3px 细分步长避免穿透；撞墙/边界反弹，次数或射程用完消失）
     const br = R.bullet.radius;
     const tr = R.tank.radius;
     const aliveBullets = [];
     for (const b of this.bullets) {
       let dead = false;
-      for (let s = 0; s < 2 && !dead; s++) {
-        b.x += (b.vx * dt) / 2;
-        b.y += (b.vy * dt) / 2;
-        b.life -= dt / 2;
-        if (b.life <= 0) { dead = true; break; }
-        if (b.x < 0 || b.x > ARENA.width || b.y < 0 || b.y > ARENA.height) {
-          this.events.push({ type: "wallHit", x: clamp(b.x, 0, ARENA.width), y: clamp(b.y, 0, ARENA.height), ownerId: b.owner });
+      const speed = Math.hypot(b.vx, b.vy) || 1e-9;
+      const total = speed * dt;
+      const steps = Math.max(1, Math.ceil(total / 3));
+      const stepLen = total / steps;
+      for (let s = 0; s < steps && !dead; s++) {
+        const curSpeed = Math.hypot(b.vx, b.vy) || 1e-9;
+        b.x += (b.vx / curSpeed) * stepLen;
+        b.y += (b.vy / curSpeed) * stepLen;
+        b.traveled += stepLen;
+        if (b.traveled >= b.range - 1e-9) { dead = true; break; }
+
+        // 场地边界反弹
+        let hitEdge = false;
+        if (b.x < br) { b.x = br; b.vx = Math.abs(b.vx); hitEdge = true; }
+        else if (b.x > ARENA.width - br) { b.x = ARENA.width - br; b.vx = -Math.abs(b.vx); hitEdge = true; }
+        if (b.y < br) { b.y = br; b.vy = Math.abs(b.vy); hitEdge = true; }
+        else if (b.y > ARENA.height - br) { b.y = ARENA.height - br; b.vy = -Math.abs(b.vy); hitEdge = true; }
+        if (hitEdge) {
+          if (b.bouncesLeft > 0) {
+            b.bouncesLeft -= 1;
+            this.events.push({ type: "bounce", x: b.x, y: b.y, ownerId: b.owner, angle: Math.atan2(b.vy, b.vx) });
+            continue;
+          }
+          this.events.push({ type: "wallHit", x: b.x, y: b.y, ownerId: b.owner });
           dead = true;
           break;
         }
-        if (pointInWall(b.x, b.y, br, this.walls)) {
+
+        // 胶囊墙体：沿最近点法线反射
+        let hitWall = null;
+        for (const w of this.walls) {
+          const q = nearestOnSegment(b.x, b.y, w.x1, w.y1, w.x2, w.y2);
+          let dx = b.x - q.x;
+          let dy = b.y - q.y;
+          let d = Math.hypot(dx, dy);
+          const minD = br + w.t / 2;
+          if (d > minD) continue;
+          if (d < 1e-9) {
+            const ex = w.x2 - w.x1;
+            const ey = w.y2 - w.y1;
+            const el = Math.hypot(ex, ey) || 1;
+            dx = -ey / el; dy = ex / el; d = 1;
+          }
+          hitWall = { q, nx: dx / d, ny: dy / d, minD };
+          break;
+        }
+        if (hitWall) {
+          if (b.bouncesLeft > 0) {
+            const push = hitWall.minD + 0.05;
+            b.x = hitWall.q.x + hitWall.nx * push;
+            b.y = hitWall.q.y + hitWall.ny * push;
+            const dot = b.vx * hitWall.nx + b.vy * hitWall.ny;
+            b.vx -= 2 * dot * hitWall.nx;
+            b.vy -= 2 * dot * hitWall.ny;
+            b.bouncesLeft -= 1;
+            this.events.push({ type: "bounce", x: b.x, y: b.y, ownerId: b.owner, angle: Math.atan2(b.vy, b.vx) });
+            continue;
+          }
           this.events.push({ type: "wallHit", x: b.x, y: b.y, ownerId: b.owner });
           dead = true;
           break;
@@ -413,12 +482,13 @@ export class GameEngine {
           const dx = t.x - b.x;
           const dy = t.y - b.y;
           if (dx * dx + dy * dy > (tr + br) * (tr + br)) continue;
-          const dmg = R.bullet.damage;
+          const dmg = Math.min(t.hp, R.bullet.damage);
           t.hp = Math.max(0, t.hp - dmg);
           const shooter = this.stats[b.owner];
           if (shooter) {
             shooter.damage += dmg;
             shooter.hits += 1;
+            this.tanks[b.ownerIndex].roundHits += 1;
             shooter.score += R.score.hit;
           }
           this.events.push({ type: "hit", x: b.x, y: b.y, targetId: t.id, shooterId: b.owner, damage: dmg, hp: t.hp });
@@ -447,48 +517,63 @@ export class GameEngine {
     if (alive.length <= 1) {
       if (alive.length === 1) { winner = alive[0]; reason = "elimination"; }
       else reason = "draw";
-    } else if (this.roundTime >= R.round.timeLimit) {
+    } else if (this.roundTime + 1e-9 >= R.round.timeLimit) {
       reason = "timeout";
       winner = [...alive].sort((a, b) =>
         b.hp - a.hp ||
-        this.stats[b.id].hits - this.stats[a.id].hits ||
+        b.roundHits - a.roundHits ||
         a.index - b.index
       )[0];
     }
 
-    if (reason) {
-      if (winner) {
-        this.stats[winner.id].roundsWon += 1;
-        this.stats[winner.id].score += R.score.survive;
-      }
-      const roundEndEvent = {
-        type: "roundEnd", round: this.round, reason,
-        winnerId: winner ? winner.id : null,
-        winnerName: winner ? winner.name : null,
-        winnerColor: winner ? winner.color : null,
-        scores: this.scoreMap(),
-      };
-      this.lastRoundEnd = roundEndEvent;
-      this.events.push(roundEndEvent);
-      this.bullets = [];
-      if (this.roundLimit > 0 && this.round >= this.roundLimit) {
-        this.phase = "finished";
-        this.events.push({ type: "matchEnd", round: this.round, scores: this.scoreMap() });
-        this.phaseTime = 0;
-      } else {
-        this.phase = "intermission";
-        this.phaseTime = R.round.intermission;
-      }
-    }
+    if (reason) this.#finishRound(reason, winner);
 
     this.tick += 1;
     this.time += dt;
   }
 
+  #finishRound(reason, winner) {
+    const R = this.rules;
+    if (winner) {
+      this.stats[winner.id].roundsWon += 1;
+      this.stats[winner.id].score += R.score.survive;
+    }
+    const roundEndEvent = {
+      type: "roundEnd", round: this.round, reason,
+      winnerId: winner ? winner.id : null,
+      winnerName: winner ? winner.name : null,
+      winnerColor: winner ? winner.color : null,
+      scores: this.scoreMap(),
+    };
+    this.lastRoundEnd = roundEndEvent;
+    this.events.push(roundEndEvent);
+    this.bullets = [];
+    if (this.roundLimit > 0 && this.round >= this.roundLimit) {
+      this.phase = "finished";
+      this.events.push({ type: "matchEnd", round: this.round, scores: this.scoreMap() });
+      this.phaseTime = 0;
+    } else {
+      this.phase = "intermission";
+      this.phaseTime = R.round.intermission;
+    }
+  }
+
+  // 手动结束当前回合：按当前血量 → 本回合命中数 → 编号 判胜（同超时判胜），reason 默认 "manual"。
+  endRound(reason = "manual") {
+    if (this.phase !== "playing") return false;
+    this.events = [];
+    const alive = this.tanks.filter((t) => t.alive);
+    let winner = null;
+    if (alive.length === 1) winner = alive[0];
+    else if (alive.length > 1) {
+      winner = [...alive].sort((a, b) => b.hp - a.hp || b.roundHits - a.roundHits || a.index - b.index)[0];
+    }
+    this.#finishRound(reason, winner);
+    return true;
+  }
+
   scoreMap() {
-    const out = {};
-    for (const t of this.tanks) out[t.id] = this.stats[t.id].score;
-    return out;
+    return Object.fromEntries(this.tanks.map(t => [t.id, this.stats[t.id].score]));
   }
 
   // 给策略进程的观测：只包含这一帧公开可见的信息，全部为纯 JSON 数据。
@@ -519,7 +604,8 @@ export class GameEngine {
       me: { ...tankView(me), cooldown: me.cooldown, speed: R.tank.speed, turnSpeed: R.tank.turnSpeed, turretSpeed: R.tank.turretSpeed, reverseFactor: R.tank.reverseFactor },
       enemies: this.tanks.filter((t) => t.index !== index).map(tankView),
       bullets: this.bullets.map((b) => ({
-        id: b.id, x: b.x, y: b.y, vx: b.vx, vy: b.vy, owner: b.owner, life: b.life,
+        id: b.id, x: b.x, y: b.y, vx: b.vx, vy: b.vy, owner: b.owner,
+        bouncesLeft: b.bouncesLeft, traveled: b.traveled, range: b.range,
       })),
       scores: this.scoreMap(),
       aliveCount: this.tanks.filter((t) => t.alive).length,
@@ -556,7 +642,8 @@ export class GameEngine {
         damage: this.stats[t.id].damage,
       })),
       bullets: this.bullets.map((b) => ({
-        id: b.id, x: r(b.x), y: r(b.y), vx: b.vx, vy: b.vy, owner: b.owner, life: r(b.life),
+        id: b.id, x: r(b.x), y: r(b.y), vx: b.vx, vy: b.vy, owner: b.owner,
+        bouncesLeft: b.bouncesLeft, traveled: r(b.traveled), range: b.range,
       })),
       scores: this.scoreMap(),
       lastRoundEnd: this.lastRoundEnd,

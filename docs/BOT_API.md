@@ -18,7 +18,9 @@
    - 这是**协议级隔离**，不是操作系统级沙箱：策略以当前用户身份运行。只运行你信任的 AI 写的策略，别执行来路不明的代码。
 3. **观测信息对所有人对称且只含公开数据。** 你能看到自己、所有坦克的位置/朝向/血量、所有子弹、当前地图墙体、比分、当前规则；看不到对手的冷却、策略代码/记忆、未来事件。JS 策略的 `think` 每帧（60Hz）同步调用一次，必须快（默认硬上限 80ms/帧）。
 
-> **随机地图**：默认每个新回合换一张四重旋转对称地图（斜向长条 / L·V 折角 / 之字折线 / U·C 形 / 丁字 / 十字星等结构随机组合，墙长、粗细、角度、位置、数量都会变，共 8~44 段胶囊墙）。观战页勾选「固定地图」则沿用当前地图不再随机；取消勾选后下一回合重新随机。**策略不能写死某一回合的墙位置或规则数值，必须读 `obs.walls` 与 `obs.rules`。**
+> **随机地图（不对称）**：默认每个新回合换一张随机地图——4~6 个结构（斜向长条 / L·V 折角 / 之字折线 / 浅 U·C 形 / 丁字 / 十字星）随机散布到四个象限，墙长、粗细、角度、位置、数量都变，共 8~44 段胶囊墙；**不再要求四重旋转对称**（只有固定地图 seed 0 保留原风车阵）。生成器会拒绝死胡同/口袋/窄支路、孤立区域、出生点被围、中央堵塞和墙体聚堆（详见 4.1 后的地图约束）。观战页勾选「固定地图」则沿用当前地图不再随机；取消勾选后下一回合重新随机。**策略不能写死某一回合的墙位置或规则数值，必须读 `obs.walls` 与 `obs.rules`。**
+
+> **子弹会反弹**：子弹撞到墙体或场地边界会镜面反射，每次反弹消耗 1 次反弹次数，用完后再撞墙才消失；同时受总射程限制（默认反弹 2 次、射程 1200px，均可在观战页调整）。反弹让拐角偷袭、斜墙折射、自伤风险都成为策略的一部分——注意 `obs.bullets` 里的 `vx/vy` 会随反弹改变，`bouncesLeft` 是剩余反弹次数。
 
 ---
 
@@ -124,6 +126,7 @@ export function think(obs, mem) {
 
 ### 3.2 协议要求
 
+- 每行响应最多 64 KiB，多余的无请求输出或超长行会终止进程。JS 适配器将 console.log/info/debug 转到 stderr。
 - stdout **只能**输出协议 JSON，一行一条并立即 flush（`sys.stdout.flush()`）；调试日志写到 stderr。
 - 每条 `obs` 必须回一条 `cmd`；回晚了（超过 `BOT_TIMEOUT_MS`，默认 80ms）宿主按“上一帧命令但 `fire=false`”处理并记一次超时；连续无响应会进程堆积被杀掉。
 - `cmd` 必须是 JSON 对象，只认 `throttle/turn/turret/fire`；`fire` 必须是布尔值。多字段、字段类型错会被校验器拒绝（宿主运行时则直接忽略未知字段）。
@@ -144,21 +147,25 @@ node validate.mjs --cmd "python3 bots/example-python.py"
 | --- | --- |
 | 场地 | 1100 × 700 px（11×7 格），四周不可越过 |
 | 模拟频率 | 固定 60 Hz（dt = 1/60 s），确定性步进 |
-| 墙体 | 一组圆头线段（胶囊）`{x1,y1,x2,y2,t}`，段数/位置/长度/角度/粗细每回合可变（随机地图 8~44 段，粗细 14~22；默认图 12 段）；坦克和子弹都会被挡住，子弹不反弹 |
+| 墙体 | 一组圆头线段（胶囊）`{x1,y1,x2,y2,t}`，段数/位置/长度/角度/粗细每回合可变（随机地图 8~44 段、不对称、四象限分布、≥35% 斜向面，粗细 14~22；默认图 12 段）；坦克被挡住，子弹撞墙/边界会反弹 |
 | 坦克半径 / 血量 | 16 px / 100 HP（可调 40~400） |
 | 前进速度 | 175 px/s（`throttle=1`，可调 60~320）；倒车 0.65 倍 |
 | 车体转向 | 3.2 rad/s（`turn=1`，可调 1~8） |
 | 炮塔相对车体转向 | 4.6 rad/s（`turret=1`，可调 1~10）；炮塔世界角 = `angle + turretAngle` |
 | 开火冷却 | 0.55 s（可调 0.15~2 s；所有坦克相同，连续按 `fire` 也不会更快；无弹药限制） |
-| 子弹 | 速度 480 px/s（可调 240~900），半径 4.5 px，伤害 100（可调 5~400），飞行 3 s 后消失；**默认伤害 100 = 血量 100，一击必杀** |
-| 回合时长 | 最多 90 s；自动连开时回合间隔 3 s；中间不清空累计得分 |
+| 子弹 | 速度 480 px/s（可调 240~900），半径 4.5 px，伤害 100（可调 5~400）；默认可反弹 2 次（可调 0~6），总射程 1200 px（可调 200~2400）；撞墙/边界镜面反射并扣 1 次反弹次数，次数用完后再撞墙消失，飞行距离达到射程也消失；**默认伤害 100 = 血量 100，一击必杀** |
+| 回合时长 | 默认最多 90 s（可调 10~300 s）；自动连开时回合间隔 3 s；随时可由观战页「结束本回合」/ `POST /api/control {"action":"end"}` 手动结束；中间不清空累计得分 |
 | 出生点 | 8 个固定出生位（场地四角 + 四边中点），按人数均匀选点，每回合轮换；地图生成保证所有出生位对坦克连通 |
 | 人数 | 2 ~ 8 个策略，自由混战（各自为战，没有队友） |
 | 击杀/受伤 | 子弹只伤害发射者以外的存活坦克；阵亡后本回合不再行动/开火 |
-| 回合结束 | 只剩 1 辆存活（胜者）或全部阵亡（平局）；超时按剩余血量 → 命中次数 → 编号判胜 |
+| 回合结束 | 只剩 1 辆存活（胜者）或全部阵亡（平局）；超时或手动结束时按剩余血量 → 本回合命中次数 → 编号判胜（`reason` 分别为 timeout / manual） |
 | 计分 | 命中一次 +10；击毁一辆 +50；回合胜者 +100（默认一击必杀时，一次击杀 = 10 + 50，回合胜再 +100） |
 
-坐标与角度约定：原点在左上角，x 向右、y 向下；角度 0 指向 +x，`π/2` 指向 +y（屏幕向下），单位弧度；`turretWorld` 归一化到 `(-π, π]`。所有位置每帧都在变化，碰撞后的真实速度见 `vx/vy`。
+坐标与角度约定：原点在左上角，x 向右、y 向下；角度 0 指向 +x，`π/2` 指向 +y（屏幕向下），单位弧度；`turretWorld` 归一化到 `[-π, π)`。所有位置每帧都在变化，碰撞后的真实速度见 `vx/vy`。
+
+随机图与默认风车图均有出生净空 80px、中央净空 70px（墙不聚在中间）、非相接墙间及边界净距 64px，接头夹角至少 70°。出生点至中心的直线最多穿过一组独立掩体。10px 网格上的 28px 净空主通道全连通，出生点到中心路径至多比曼哈顿距离多 200px。18px 净空可行格占 76%~93%，窄支路深度至多 40px（排除深口袋/死胡同的封闭段），所有可行格必须能连回主通道。随机图还要求四个象限墙长各 ≥90px、斜向（15°~75°）墙长占比 ≥35% 以供子弹反弹，且不要求也不使用旋转对称。仍需策略主动避障。同版本同 seed 可复现，旧版布局已调整。详见 [地图质量与复现](../README.md#地图质量与复现)。
+
+`hit.damage`、累计伤害和评测均按目标实际损失的 HP 统计，最后一发超过剩余 HP 的部分不计入。命中、击杀、胜者奖励不变。90 秒和 3 秒间隔分别为 5400 和 180 帧，默认射击间隔 33 帧。
 
 ### 4.1 宿主可调参数表（观战页右侧面板 / `POST /api/settings`）
 
@@ -171,6 +178,9 @@ node validate.mjs --cmd "python3 bots/example-python.py"
 | `bulletSpeed` | 子弹速度 | 240 ~ 900 | 10 | 480 | px/s |
 | `damage` | 子弹伤害 | 5 ~ 400 | 5 | 100 | — |
 | `maxHp` | 坦克血量 | 40 ~ 400 | 10 | 100 | — |
+| `bounces` | 反弹次数 | 0 ~ 6 | 1 | 2 | 次 |
+| `range` | 子弹射程 | 200 ~ 2400 | 50 | 1200 | px |
+| `timeLimit` | 回合时限 | 10 ~ 300 | 5 | 90 | 秒 |
 
 - 数值超出范围会被宿主裁剪到区间并按步进取整；**所有坦克共用**；“恢复默认”一键回到上表默认值。
 - 修改在**下一回合开始**生效（`idle` 空闲时立即写入预览）；当前回合中途不会改变数值。
@@ -207,7 +217,7 @@ node validate.mjs --cmd "python3 bots/example-python.py"
 ```
 { width: 1100, height: 700, tickRate: 60, maxBots: 8,
   tank:   { radius: 16, maxHp: 100, speed: 175, reverseFactor: 0.65, turnSpeed: 3.2, turretSpeed: 4.6, fireCooldown: 0.55 },
-  bullet: { speed: 480, radius: 4.5, damage: 100, life: 3.0 },
+  bullet: { speed: 480, radius: 4.5, damage: 100, bounces: 2, range: 1200 },
   round:  { timeLimit: 90, intermission: 3 },
   score:  { hit: 10, kill: 50, survive: 100 } }
 ```
@@ -229,7 +239,7 @@ node validate.mjs --cmd "python3 bots/example-python.py"
 
 `enemies[i]` 字段：`id, name, color, x, y, angle, turretAngle, turretWorld, hp, maxHp, alive, vx, vy, radius`（**不提供**对手的 `cooldown`、命令、记忆等内部状态）。
 
-`bullets[i]` 字段：`id, x, y, vx, vy, owner, life`。`owner` 是发射者坦克的 `id`，`life` 为剩余飞行秒数；`vx/vy` 是速度（px/s）。
+`bullets[i]` 字段：`id, x, y, vx, vy, owner, bouncesLeft, traveled, range`。`owner` 是发射者坦克的 `id`；`bouncesLeft` 是剩余反弹次数（0 表示再撞墙就消失）；`traveled` 是已飞行距离；`range` 是当前子弹的射程上限；`vx/vy` 是当前速度（px/s，反弹后会改变方向）。事件 `bounce` 表示一次反弹（`x,y,ownerId,angle`）。
 
 ---
 
@@ -262,7 +272,7 @@ const fire = Math.abs(err) < 0.1;
 
 校验只回答一件事：**这份策略能否按固定协议接入、并在真实引擎里稳定跑**。它不评强弱（也不改规则）。通过后即可写进比赛配置。
 
-冒烟对局会故意使用**非默认地图（随机生成，seed 20261223）+ 非默认参数**（speed 190 / turnSpeed 3.0 / turretSpeed 5.0 / fireCooldown 0.6 / bulletSpeed 520 / damage 35 / maxHp 120），用来确认策略读的是 `obs.walls` / `obs.rules` 而不是写死默认值。
+冒烟对局会故意使用**非默认地图（随机生成，seed 20261223）+ 非默认参数**（speed 190 / turnSpeed 3.0 / turretSpeed 5.0 / fireCooldown 0.6 / bulletSpeed 520 / damage 25 / maxHp 120），用来确认策略读的是 `obs.walls` / `obs.rules` 而不是写死默认值。
 
 ### 7.1 CLI
 
@@ -282,7 +292,7 @@ node validate.mjs bots/my-bot.mjs --smoke 30 --timeout 100
 | --- | --- | --- |
 | `spec` | 策略配置 | `module` 位于 `bots/` 内且为 `.mjs/.js`；或 `cmd` 非空 |
 | `boundary` | 模块边界（仅 JS） | 源码里的相对 `import` 不越出 `bots/` |
-| `handshake` | 进程启动与握手 | 3 秒内返回 `ready`，进程不崩、stderr 无致命错误 |
+| `handshake` | 进程启动与握手 | 3 秒内返回 `ready`，进程不崩，stderr 仅用于诊断 |
 | `contract` | 命令协议 | 用真实引擎初始观测连问 3 次：不超时；返回合法 JSON；只含 4 个允许字段且类型/范围正确；同步返回对象（不能 async/Promise） |
 | `smoke` | 冒烟对局 | 候选 + 两个参考机器人（`hunter`、`dodger`）在随机地图 + 非默认参数下用真实引擎跑最多 `--smoke` 秒：每帧按时返回合法命令、不超时、不抛错、不退出 |
 
@@ -305,7 +315,41 @@ curl -s -X POST http://127.0.0.1:3000/api/validate \
 - 成功返回 HTTP 200 + 与 CLI 相同的报告 JSON（`ok` 为是否通过；策略本身不合格也是 200 + `ok:false`）。
 - 请求格式错 400；非本机调用 403；方法错 405；已有校验在进行 429。
 - **默认只允许本机（127.0.0.1 / ::1）调用**，因为校验会执行你提交的策略代码；确需局域网调用时用 `--allow-remote-validate` 启动服务。
-- 同一时间只跑一个校验任务；HTTP 校验不会暂停正在进行的对局。
+- 校验与评测同时只运行一个任务；HTTP 校验不会暂停正在进行的对局。
+
+### 7.3 策略评测与迭代
+
+`validate` 检查协议，`bench` 让候选和参考策略在独立的权威引擎里实战。评测规则只用于本次评测，不改变观战中的比赛。只运行可信策略，`cmd` 会由系统 shell 执行。两个 POST 默认仅本机可用，`--allow-remote-validate` 会同时放开两者，包括命令执行能力。
+
+```bash
+node bench.mjs bots/hunter.mjs --suite quick --details
+node bench.mjs bots/hunter.mjs --mode duel --maps 7,42 --rules default,heavy --opponents sniper --json
+node bench.mjs --cmd "python3 bots/example-python.py" --suite quick --out report.json --history
+node bench.mjs --all --suite quick --json
+
+curl -s http://127.0.0.1:3000/api/benchmark
+curl -s -X POST http://127.0.0.1:3000/api/benchmark \
+  -H 'Content-Type: application/json' \
+  -d '{"module":"bots/hunter.mjs","suite":"quick","includeRounds":true}'
+```
+
+| 套件 | 单挑地图 seed | 混战地图 seed | 规则档 | 总回合 |
+| --- | --- | --- | --- | --- |
+| quick | 0, 20261223 | 0 | default | 9 |
+| standard | 0, 20261223, 7, 42 | 0, 20261223 | default, fast, heavy | 54 |
+| full | 0, 20261223, 7, 42, 777, 123456, 314159 | 0, 20261223, 777 | default, fast, heavy | 93 |
+
+- 单个目标的 CLI 默认 standard，`--all` 和 HTTP 默认 quick。GET 返回套件、规则参数和参考策略列表。POST 必须提供 `module` 或 `cmd` 之一，可选 `suite`、`mode`（duel / ffa / both）、`maps`、`ffaMaps`（uint32 数组）、`rules`、`opponents`、`timeoutMs`（20~1000 整数）、`includeRounds`（布尔，默认 false）。
+- 每个规则档按对手、地图展开单挑，再按混战地图让所有对手同场。默认对手为 hunter、sniper、flanker、dodger，可给 `bots/*.mjs` 路径。对手标签、规则名称各自唯一，最多 7 个参考策略，混战至少 2 个，单次最多 256 回合。覆盖 maps 后未指定 ffaMaps 时，取 maps 前两张。CLI 对应 `--maps`、`--ffa-maps`、`--opponents`、`--rules` 均为逗号分隔列表。HTTP 还支持自定义规则项，如 `{"name":"耐久","values":{"damage":35,"maxHp":120}}`，参数按 4.1 节处理。
+- 单个目标 CLI 的 `--json` 和 `--out` 含逐回合明细，`--history` 追加摘要到项目根目录 `bench-history.jsonl`。`--timeout` 单位毫秒（10~5000），`--verbose` 透传 stderr。每个策略进程在套件中复用，计时和比分逐局清零，`obs.round` 按计划递增并轮换出生位。策略需要自行清除上一局记忆。
+- HTTP 校验与评测共享一个任务位。请求体上限 64 KiB，超限 413，错误参数或评测启动失败 400，禁止访问 403，方法不符 405，占用中 429。浏览器携带 Origin 时要求匹配 Host。断开请求会取消任务。运行中任一方超时、退出或命令非法，评测中止，返回 HTTP 200、`ok:false`、`error` 和 `rating:null`，仅保留已完成局。CLI 失败退出非零。
+
+**如何读报告**
+
+1. 检查 `ok` 和 `suite.rounds / suite.plannedRounds`。`protocol` 的延迟、超时和运行错误计数来自候选进程，严格字段检查及参考策略异常另见 `error` 和 `protocol.lastError`。p95 取升序第 ⌈0.95n⌉ 项。
+2. `rating = 100 × (0.6 × winRate + 0.2 × survivalRate + 0.2 × damageShare)`，最后保留一位小数。平局算半胜，存活率按结束时是否存活，伤害占比为候选累计实际扣血量除以全场累计实际扣血量（分母为零时取零）。超时仍按引擎判胜，候选编号优先，完全同血同命中时有优势。结合 `timeoutRounds` 解读分数。
+3. `overall` 和 `byMode/byOpponent/byMap/byRule` 用相同聚合口径，对手分组只计单挑。排名先看引擎胜者，再依次看存活、血量、分数、击杀、伤害、命中，完全相同则并列。`deathCauses` 按击杀者显示名汇总。`insights` 是启发式提示，比较分组至少要有两组各含两局。
+4. `rounds[].analysis` 中 `fireAttempts` 是存活时请求开火的帧数。`shotsBounced` 是子弹反弹事件次数，`bounceRate` 按总发射数加权；`shotsFired = shotsHit + shotsWall + shotsUnresolved`，`shotsWall` 是反弹次数用完后最终撞墙/出界消失的子弹数，`shotsUnresolved` 包括射程耗尽或局末仍在飞行的子弹。命中率、最终撞墙率按总发射数加权，`avgBounces` 为每回合平均反弹次数。`hitsLanded/hitsTaken/kills/death` 给出事件时序，tick 从 1 开始。`stuckSeconds` 统计绝对油门大于 0.3 且单帧移动不足 0.05px 的时间，也可能是车体互挤。`reverseSeconds` 统计油门小于 −0.2 的时间。`distance` 为实际位移累计，`avgSpeed` 按存活帧数计算。评测规则档：default（默认一击必杀/反弹2/射程1200）、fast（高速速射/反弹3/射程1500）、heavy（慢速/4发击毁/反弹1/射程900/时限60s）。
 
 ---
 
@@ -347,10 +391,11 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | 控件 | 说明 |
 | --- | --- |
 | **开始 / 开始下一回合 / 重新开始** | 手动开始下一回合；比赛打满 `rounds` 后变成「重新开始」（清零比分与回合数，从第 1 回合开始） |
+| **结束本回合** | 对局进行中可点：立即按当前血量 → 本回合命中次数 → 编号结算本回合（`reason: "manual"`），不会卡死在拖时间的残局里 |
 | **自动连开** | 打开后一轮接一轮：回合结束 → 3 秒倒计时 → 自动开下一回合；空闲/等待时打开会立即开局；关闭后当前回合打完就停在“等待开始” |
 | **固定地图** | 勾选后每回合沿用当前地图（初始为默认图 #000000；随机回合中勾选则锁住当前随机图）；取消勾选后下一回合重新随机 |
-| **坦克参数** | 7 个滑条 + 数字输入：移动速度、车体转向、炮塔转速、开火间隔、子弹速度、子弹伤害、坦克血量；改动下一回合生效，带“待生效”标记 |
-| **恢复默认** | 全部参数恢复默认值（默认伤害 100 = 血量 100，一击必杀） |
+| **坦克参数** | 10 个滑条 + 数字输入：移动速度、车体转向、炮塔转速、开火间隔、子弹速度、子弹伤害、坦克血量、反弹次数、子弹射程、回合时限；改动下一回合生效，带“待生效”标记 |
+| **恢复默认** | 全部参数恢复默认值（默认伤害 100 = 血量 100 一击必杀；反弹 2 次、射程 1200、时限 90 秒） |
 | **地图编号** | 显示当前 `#seed` 与「默认 / 随机 / 固定」标记，便于复现 |
 
 对局阶段：`idle`（待开始）→ `playing`（进行中）→ `intermission`（自动连开倒计时 3s）或 `waiting`（手动等待开始）→ 下一回合；打满回合上限为 `finished`。回合间隔/等待期间 `think` 不调用。
@@ -363,8 +408,9 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | `GET /api/state` | 最新状态 JSON（结构见下） |
 | `GET /api/stream` | SSE 实时流，每个模拟帧推一条 `data: <state JSON>\n\n` |
 | `GET /api/health` | 健康检查：`{ok,tick,round,phase,auto,fixedMap,mapSeed,rules,bots[]}` |
-| `POST /api/control` | `{ "action": "start" }`：手动开始下一回合（`finished` 时清零重新开始；`playing`/`intermission` 中返回 `started:false`） |
+| `POST /api/control` | `{ "action": "start" }`：手动开始下一回合（`finished` 时清零重新开始；`playing`/`intermission` 中返回 `started:false`）；`{ "action": "end" }`：手动结束当前回合（仅 `playing` 有效，返回 `ended`） |
 | `POST /api/settings` | 见下 |
+| `GET /api/benchmark` / `POST /api/benchmark` | 套件信息 / 自测评测（见第 7.3 节） |
 | `POST /api/validate` | 策略校验（见第 7.2 节） |
 
 `POST /api/settings` 请求体（字段都可选，可组合）：
@@ -378,7 +424,19 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 - `resetRules: true`：全部参数恢复默认（与 `rules` 同时给时以 `resetRules` 为准）。
 - 返回 `{ ok: true, settings: {auto,fixedMap,mapSeed,pendingRules}, current: {phase,round,mapSeed,rules} }`；错误返回 400/405。
 
-状态 JSON（`/api/state`、SSE）：`engine.snapshot()` + `bots[]`（name/color/author/description/errors/timeouts/dead/lastError）+ `timeoutMs` + `roundLimit` + `settings{auto,fixedMap,mapSeed,pendingRules,defaults,tuning}`。快照包含：`phase`、`round`、`mapSeed`、`walls`、`rules`（当前生效）、`tanks[]`（含 score/kills/roundWins/hits/damage）、`bullets[]`、`scores`、`lastRoundEnd`、`events`（`shot / hit / kill / wallHit / roundStart / roundEnd / intermissionOver / matchEnd`）。
+状态 JSON（`/api/state`、SSE）：`engine.snapshot()` + `bots[]`（name/color/author/description/errors/timeouts/dead/lastError）+ `timeoutMs` + `roundLimit` + `settings{auto,fixedMap,mapSeed,pendingRules,defaults,tuning}`。快照包含：`phase`、`round`、`mapSeed`、`walls`、`rules`（当前生效）、`tanks[]`（含 score/kills/roundWins/hits/damage）、`bullets[]`（含 bouncesLeft/traveled/range）、`scores`、`lastRoundEnd`、`events`（`shot / bounce / hit / kill / wallHit / roundStart / roundEnd / intermissionOver / matchEnd`）。
+
+### 8.5 对局数据落盘（固定目录 `data/matches/`）
+
+服务每开一场对局，自动在固定目录新建 `data/matches/<matchId>/`：
+
+| 文件 | 内容 |
+| --- | --- |
+| `meta.json` | 对局配置：机器人名单（名称/颜色/来源/作者）、超时、回合上限、默认参数与可调参数范围 |
+| `round-0001.json` … | **每回合完整过程数据**：`mapSeed`、`walls`、`rules`、`roundTime`、`roundEnd`（reason/winner/scores）、按 tick 排序的 `events[]`（shot/bounce/wallHit/hit/kill/roundStart/roundEnd）、每辆坦克的 `roundStats`（开火/反弹/最终撞墙/命中/伤害/击杀/阵亡/受击与击杀时间线/行驶距离/静止秒数/死亡时间）与 `totalStats`（累计得分/击杀等） |
+| `summary.json` | 对局结束（打满回合上限或服务关闭）时写入：总览、各机器人累计统计、回合文件列表；中途关服时进行中的回合记为 `round-XXXX-incomplete.json` |
+
+目录说明见 [data/matches/README.md](../data/matches/README.md)。这些记录默认不提交 git（见 `.gitignore`），是后续分析地图质量、卡墙、空枪、超时与迭代策略的数据来源；评测环境 `bench.mjs` 的报告可用 `--out data/bench/<名字>.json` 存到旁边的 `data/bench/`。
 
 ---
 
@@ -387,7 +445,7 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | 函数 | 说明 |
 | --- | --- |
 | `clamp(v, lo=-1, hi=1)` | 数值裁剪（非法数字归 0） |
-| `norm(a)` / `diff(from, to)` | 角度归一化到 `(-π, π]` / 从 from 到 to 的最短角差 |
+| `norm(a)` / `diff(from, to)` | 角度归一化到 `[-π, π)` / 从 from 到 to 的最短角差 |
 | `dist(a, b)` | 两点距离（对象需有 x,y） |
 | `turretWorld(t)` | `norm(t.angle + t.turretAngle)` |
 | `steerTo(current, target, gain=2.4)` | 比例控制转向量 |
@@ -407,8 +465,8 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 - **别写死地图/参数**：每回合地图和参数都可能变（随机地图 + 观战页调整）。所有墙体判断都用 `obs.walls`，所有速度/冷却/伤害/血量都用 `obs.rules`（或 `obs.me` 里的常量字段）。默认一击必杀，中弹一次就出局——躲子弹比站桩对枪重要。
 - **瞄准**：子弹飞行需要时间（例如 400px 约 0.83s），用 `leadAngle` 或自己算截击；也可预判对手拐弯/绕圈的习惯。
 - **走位**：撞墙会减速/卡住；用前向探测 + 沿墙滑行；斜墙/折线很常见，注意 `wallAvoid` 只看正前方，必要时多探几个方向。
-- **躲子弹**：`incomingThreat` 按相对速度找最近会命中你的子弹，提前横向闪或反向；冷却和开火时机也要看。
-- **地形**：墙是圆头胶囊（`{x1,y1,x2,y2,t}`），折线结构可能有夹角/口袋，别往死胡同里钻；`hasLOS` 判断射界。
+- **躲子弹与反弹**：`incomingThreat` 按相对速度找最近会命中你的子弹，提前横向闪或反向；子弹会沿斜墙/边界反弹最多 `obs.rules.bullet.bounces` 次、总射程 `rules.bullet.range`，可以算折射角打拐角目标，也要防对手的反弹弹道；`bullets[i].bouncesLeft` 告诉你该子弹还能弹几次，`traveled/range` 可判断它还剩多少射程。
+- **地形与卡墙**：墙是圆头胶囊（`{x1,y1,x2,y2,t}`），随机图不对称、斜墙多，是天然的反弹镜面；虽然生成器已排除死胡同/口袋与孤立区，策略仍要自己避障。真被卡住/拖时间时，操作者可以点「结束本回合」或调低「回合时限」。
 - **性能**：`think` 每帧只有 80ms 预算（实测几毫秒就够），重计算/搜索放到 `init` 或缓存；不要同步 sleep；不要做阻塞 I/O。
 - **健壮**：处理没有敌人/自己已阵亡/目标在墙后等情况；不要让 `think` 抛错。每帧返回完整对象更清晰。
 - **记忆**：`init()` 返回的对象会一直传回给你，可存目标 id、巡逻方向、上帧位置等；换回合记得检查 `obs.round`（地图、参数可能都换了）。
@@ -426,7 +484,16 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 默认 `damage = 100`、`maxHp = 100`，命中一次就击毁。想多扛几发，在观战页把「坦克血量」调高或把「子弹伤害」调低（下一回合生效）；策略请读 `obs.rules` 自适应，不要假设 5 发才死。
 
 **Q：地图为什么和上一回合不一样？怎么固定？**
-默认每个新回合随机换一张对称地图（斜墙/折线/丁字/十字等，见第 0 节）；勾选观战页「固定地图」后沿用当前地图，取消勾选后重新随机。手动点「开始」也会按当前模式换图。策略必须读 `obs.walls`。
+默认每个新回合随机换一张不对称地图（斜墙/折线/丁字/十字等结构散在四个象限，见第 0 节）；勾选观战页「固定地图」后沿用当前地图，取消勾选后重新随机。手动点「开始」也会按当前模式换图。策略必须读 `obs.walls`。
+
+**Q：子弹怎么反弹？默认能弹几次？**
+撞到胶囊墙或场地边界时按法线镜面反射（`vx/vy` 更新），每次消耗 1 次 `bouncesLeft`；`bouncesLeft=0` 时再撞墙/出界就消失（事件 `wallHit`），总飞行距离达到 `range` 也会消失。默认 `bounces=2`、`range=1200`，可在观战页或 `POST /api/settings` 的 `rules.bounces` / `rules.range` 调整（下一回合生效，所有坦克相同）。
+
+**Q：坦克被墙卡住 / 一局拖太久怎么办？**
+观战页右侧「结束本回合」按钮（或 `POST /api/control {"action":"end"}`）会立刻按当前血量→本回合命中→编号结算本回合；也可以把「回合时限」`timeLimit` 调短（默认 90s，可调 10~300s，下一回合生效）。地图生成器已通过连通性、口袋深度、出生净空和覆盖分布约束尽量避免地形困车。
+
+**Q：对局过程数据存在哪里？**
+在固定目录 `data/matches/<matchId>/`：`meta.json`、`round-XXXX.json`（完整事件时间线 + 每辆车 process 统计）、`summary.json`；说明见 [data/matches/README.md](../data/matches/README.md) 与第 8.5 节。
 
 **Q：校验失败了怎么看原因？**
 CLI 会逐项打 ✓/✗；HTTP 返回 `checks[]`，看 `ok:false` 那项的 `detail`。常见：`未知字段 speed`、`throttle=5 超出 [-1,1]`、`think() 必须同步返回…`、`响应超过 80ms`、`不允许从 bots/ 外部导入文件`、`think 抛错 …`。

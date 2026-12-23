@@ -10,6 +10,8 @@ if (!file) {
   process.exit(2);
 }
 
+// 模块加载、init 和 think 中的普通日志都写到 stderr，stdout 专供 JSONL。
+console.log = console.info = console.debug = console.error.bind(console);
 let mod;
 try {
   mod = await import(pathToFileURL(path.resolve(file)).href);
@@ -77,12 +79,12 @@ rl.on("line", (line) => {
     send({ type: "cmd", cmd: {}, error: String(err && err.message ? err.message : err) });
     return;
   }
-  if (cmd == null) cmd = {};
-  if (typeof cmd.then === "function") {
+  if (typeof cmd?.then === "function") {
+    Promise.resolve(cmd).catch(() => {});
     send({ type: "cmd", cmd: {}, error: "think() 必须同步返回命令对象，不能返回 Promise（不要用 async）" });
     return;
   }
-  if (typeof cmd !== "object" || Array.isArray(cmd)) {
+  if (!cmd || typeof cmd !== "object" || Array.isArray(cmd)) {
     send({ type: "cmd", cmd: {}, error: "think() 必须返回形如 { throttle, turn, turret, fire } 的对象" });
     return;
   }

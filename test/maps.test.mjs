@@ -23,31 +23,44 @@ test("默认地图与出生点合法", () => {
   }
 });
 
-test("随机地图：合法、四重对称、可复现、折线/斜向/粗细丰富", () => {
+test("随机地图：合法、不对称、可复现、斜向/折线/粗细丰富且不聚在中间", () => {
   const seen = new Set();
   const counts = new Set();
   const thicknesses = new Set();
   let withDiagonal = 0;
   let withCurvesOrJoints = 0;
+  let asymmetric = 0;
   for (let seed = 1; seed <= 80; seed++) {
     const m = generateMap(seed);
     assert.equal(m.seed, seed);
     assert.equal(JSON.stringify(generateMap(seed)), JSON.stringify(m)); // 同 seed 可复现
-    const v = validateMap(m.walls);
+    const v = validateMap(m.walls, { generated: true });
     assert.equal(v.ok, true, `seed ${seed}: ${v.reason}`);
-    assert.ok(m.walls.length >= 8 && m.walls.length <= 48, `seed ${seed} 墙数 ${m.walls.length}`);
+    assert.ok(m.walls.length >= 8 && m.walls.length <= 44, `seed ${seed} 墙数 ${m.walls.length}`);
     counts.add(m.walls.length);
     const keys = new Set(m.walls.map(key));
     let diag = false;
+    let symmetric = true;
+    let slantLen = 0, totalLen = 0;
+    const quad = [0, 0, 0, 0];
     for (const w of m.walls) {
-      assert.ok(keys.has(key(rotateWall(w))), `seed ${seed} 缺少旋转 90° 的对称墙`);
-      assert.equal(keys.has(key(w)), true);
+      if (!keys.has(key(rotateWall(w)))) symmetric = false;
       thicknesses.add(w.t);
       const dx = w.x2 - w.x1;
       const dy = w.y2 - w.y1;
-      assert.ok(Math.hypot(dx, dy) >= 24);
+      const len = Math.hypot(dx, dy);
+      assert.ok(len >= 24);
+      totalLen += len;
+      const mx = (w.x1 + w.x2) / 2, my = (w.y1 + w.y2) / 2;
+      quad[(mx >= 550 ? 1 : 0) + (my >= 350 ? 2 : 0)] += len;
+      const ang = Math.abs(Math.atan2(dy, dx)) % Math.PI;
+      const rel = Math.min(ang, Math.PI - ang);
+      if (rel > 15 * Math.PI / 180 && rel < 75 * Math.PI / 180) slantLen += len;
       if (Math.abs(dx) > 1 && Math.abs(dy) > 1) diag = true;
     }
+    assert.ok(Math.min(...quad) >= 90, `seed ${seed} 有象限墙体过少`);
+    assert.ok(slantLen / totalLen >= 0.35, `seed ${seed} 斜向反弹面不足`);
+    if (!symmetric) asymmetric++;
     if (diag) withDiagonal++;
     // 是否有共享端点的折线结构（L/U/之字/丁字/十字）
     const ends = new Map();
@@ -64,6 +77,7 @@ test("随机地图：合法、四重对称、可复现、折线/斜向/粗细丰
   assert.ok(thicknesses.size >= 3, "墙体粗细应有变化");
   assert.ok(withDiagonal >= 70, "大部分地图应有斜向墙");
   assert.ok(withCurvesOrJoints >= 60, "大部分地图应有折线/相连结构");
+  assert.ok(asymmetric >= 75, "随机地图应是不对称的（不再强制四重旋转对称）");
 });
 
 test("validateMap 会拒绝越界、重叠/交叉与堵住出生点的地图", () => {
@@ -92,4 +106,88 @@ test("validateMap 会拒绝越界、重叠/交叉与堵住出生点的地图", (
   thin[0].t = 6;
   assert.equal(validateMap(thin).ok, false);
   assert.equal(ARENA.width, 1100);
+});
+
+test("1000 个 seed 都通过加强校验，无回退，出生区及中心可起步", async (t) => {
+  const { distPointSegment, CX, CY } = await import("../maps.mjs");
+  let elapsed = 0;
+  for (let seed = 0; seed <= 1000; seed++) {
+    const start = performance.now();
+    const m = generateMap(seed);
+    elapsed += performance.now() - start;
+    assert.equal(m.seed, seed);
+    const v = validateMap(m.walls, { generated: seed !== 0 });
+    assert.ok(v.ok, `seed ${seed}: ${v.reason}`);
+    assert.ok(v.freeRatio >= 0.76 && v.freeRatio <= 0.93);
+    assert.ok(v.maxDepth <= 40 && v.maxRoute <= 860);
+    for (const w of m.walls) {
+      assert.ok(distPointSegment(CX, CY, w) >= 70 + w.t/2);
+      for (const s of SPAWN_SLOTS) assert.ok(distPointSegment(s.x, s.y, w) >= 80 + w.t/2);
+    }
+  }
+  t.diagnostic(`生成耗时 ${elapsed.toFixed(0)} ms（不含复验）`);
+});
+
+test("拒绝深 U、窄缝、封闭环、中央堵塞和非法线段", () => {
+  const wall = (x1,y1,x2,y2) => ({x1,y1,x2,y2,t:16});
+  const u = [wall(260,200,360,200),wall(260,200,260,340),wall(360,200,360,340)];
+  const extra = wall(750,200,750,350);
+  assert.match(validateMap([...u,extra]).reason, /口袋/);
+  assert.match(validateMap([...u,wall(400,200,400,350)]).reason, /过近/);
+  assert.match(validateMap([...u,wall(500,350,600,350)]).reason, /中央/);
+  assert.equal(validateMap([...u,null]).ok, false);
+  // 正十二边形无尖角，也没有三段深 U，必须由全场洪泛发现内圈。
+  const pts = Array.from({length:12}, (_,i) => [305+160*Math.cos(i*Math.PI/6),350+160*Math.sin(i*Math.PI/6)]);
+  const ring = pts.map((p,i) => wall(...p,...pts[(i+1)%12]));
+  assert.match(validateMap(ring).reason, /不连通|孤立/);
+});
+
+test("独立 5px 采样按真实车体半径复核全场连通", async () => {
+  const { distPointSegment } = await import("../maps.mjs");
+  const width = 221, height = 141;
+  for (const seed of [0,1,7,42,777,20261223,0xffffffff]) {
+    const { walls } = generateMap(seed);
+    const open = new Set();
+    for (let y = 4; y < height-4; y++) for (let x = 4; x < width-4; x++) {
+      if (walls.every(w => distPointSegment(x*5,y*5,w) >= 16 + w.t/2)) open.add(y*width+x);
+    }
+    const queue = [70*width+110];
+    assert.ok(open.delete(queue[0]));
+    for (const p of queue) {
+      for (const d of [-1,1,width,-width,width-1,width+1,-width-1,-width+1]) {
+        if (open.delete(p+d)) queue.push(p+d);
+      }
+    }
+    assert.equal(open.size,0,`seed ${seed} 存在孤岛`);
+  }
+});
+
+test("随机地图校验：无斜向反弹面、墙体分布不均会被拒绝", () => {
+  const base = [
+    { x1: 240, y1: 180, x2: 360, y2: 180, t: 16 },
+    { x1: 240, y1: 290, x2: 330, y2: 290, t: 16 },
+  ];
+  const axisOnly = [];
+  for (const w of base) {
+    for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      axisOnly.push({
+        x1: sx === 1 ? w.x1 : 1100 - w.x1,
+        x2: sx === 1 ? w.x2 : 1100 - w.x2,
+        y1: sy === 1 ? w.y1 : 700 - w.y1,
+        y2: sy === 1 ? w.y2 : 700 - w.y2,
+        t: 16,
+      });
+    }
+  }
+  assert.equal(validateMap(axisOnly).ok, true, JSON.stringify(validateMap(axisOnly)));
+  assert.match(validateMap(axisOnly, { generated: true }).reason, /斜向反弹面不足/);
+  // 把右下象限两段墙缩到合计 60px（<90 的覆盖下限），应因分布不均被拒
+  const uneven = axisOnly.map((w) => ({ ...w }));
+  for (const w of uneven) {
+    if ((w.x1 + w.x2) / 2 > 550 && (w.y1 + w.y2) / 2 > 350) {
+      const x1 = Math.min(w.x1, w.x2);
+      w.x1 = x1; w.x2 = x1 + 30;
+    }
+  }
+  assert.match(validateMap(uneven, { generated: true }).reason, /分布不均/);
 });

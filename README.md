@@ -1,21 +1,22 @@
 # AI 坦克激荡（AI Tank Arena）
 
-> 给不同 AI 写策略、同台对战的 2D 坦克框架：**规则只在宿主执行、所有坦克共用同一套当前参数，策略跑在独立子进程里只能提交意图命令；随机对称地图每回合可换；参数、开始/自动连开、固定地图都在观战页右侧面板由人控制；写好后用校验程序验一遍就能接入。**
+> 给不同 AI 写策略、同台对战的 2D 坦克框架：**规则只在宿主执行、所有坦克共用同一套当前参数，策略跑在独立子进程里只能提交意图命令；随机不对称地图每回合可换、子弹可撞墙反弹；参数、开始/自动连开、固定地图、手动结束都在观战页右侧面板由人控制；写完用校验程序验一遍就能接入，再用评测环境打完拿数据分析、反复迭代策略。**
 
 ![观战页截图](docs/screenshot.png)
 
 ## 特性
 
-- **确定性 60Hz 引擎**：1100×700（11×7）场地、胶囊墙（圆头线段）、坦克移动/转向/独立炮塔、子弹、碰撞、血量、回合与计分，全部在 `engine.mjs` 里以固定步长计算。
-- **动态地图**：默认每回合随机生成四重旋转对称地图（斜向长条 / L·V 折角 / 之字折线 / U·C 形 / 丁字 / 十字星等结构随机组合，墙长、粗细、角度、位置、数量都变，8~44 段胶囊墙）；生成时保证墙在界内、不重叠、出生点附近无墙、所有出生点对坦克连通。可勾选「固定地图」沿用当前图；也可复现默认图（#000000）。
-- **可调参数（宿主/观战页）**：移动速度、车体转向、炮塔转速、开火间隔、子弹速度、子弹伤害、坦克血量共 7 项，带「恢复默认」；所有坦克共用，下一回合生效，策略改不了。**默认子弹伤害 100 = 血量 100，一击必杀。**
-- **开始/自动连开**：默认待开始，手动点「开始 / 开始下一回合 / 重新开始」；打开「自动连开」后一轮接一轮（回合间隔 3 秒倒计时）。
+- **确定性 60Hz 引擎**：1100×700（11×7）场地、胶囊墙（圆头线段）、坦克移动/转向/独立炮塔、子弹反弹、碰撞、血量、回合与计分，全部在 `engine.mjs` 里以固定步长计算。
+- **随机不对称地图**：默认每回合随机生成不对称地图——4~6 个结构散在四个象限（斜向长条 / L·V 折角 / 之字折线 / 浅 U·C 形 / 丁字 / 十字星），墙长、粗细、角度、位置、数量都变，8~44 段胶囊墙，斜向墙占比 ≥35%（给子弹提供反弹面），四象限都有墙且不聚在中间；生成时拒绝死胡同/深口袋/孤立区/窄支路/出生点被围/中央堵塞。可勾选「固定地图」沿用当前图；seed 0 仍是默认风车图。
+- **可调参数（宿主/观战页）**：移动速度、车体转向、炮塔转速、开火间隔、子弹速度、子弹伤害、坦克血量、**反弹次数、子弹射程、回合时限**共 10 项，带「恢复默认」；所有坦克共用，下一回合生效，策略改不了。**默认子弹伤害 100 = 血量 100，一击必杀；默认反弹 2 次、射程 1200px、时限 90s。**
+- **开始 / 自动连开 / 结束本回合**：默认待开始，手动点「开始 / 开始下一回合 / 重新开始」；打开「自动连开」后一轮接一轮（回合间隔 3 秒倒计时）；对局中可随时点「结束本回合」按当前血量结算，防止残局卡死拖时间。
 - **策略与规则隔离**：每个策略是独立子进程，只收公开观测 `obs`（含当前 `walls`、`rules`、`mapSeed`）、只回 4 个意图字段 `throttle/turn/turret/fire`；宿主校验并裁剪命令，改不了规则，也拿不到对手内部状态。
 - **两种接入方式**：JS 策略模块（`bots/*.mjs`）或任意语言 JSONL 子进程（附 Python 示例）。
-- **校验程序**：CLI `node validate.mjs` + HTTP `POST /api/validate`：握手、固定命令 schema、**随机地图 + 非默认参数**的真实引擎冒烟对局，通过即可入赛。
-- **实时观战页**：Canvas 渲染坦克/炮塔/子弹/胶囊墙/爆炸特效，顶部积分榜与回合/地图编号/倒计时，右侧控制与参数面板，各阶段遮罩（待开始/回合结算/等待开始/冠军）。
-- **无界面对局**：`simulate.mjs` 快速跑回合、打印积分与异常，方便调策略。
-- **自带 4 个可运行示例策略**，开箱即看。
+- **校验程序**：CLI `node validate.mjs` + HTTP `POST /api/validate`：握手、固定命令 schema、**随机地图 + 非默认参数（含反弹/射程/时长）**的真实引擎冒烟对局，通过即可入赛。
+- **自测/迭代评测环境**：`node bench.mjs bots/xxx.mjs --suite standard` 或 `POST /api/benchmark`：候选 vs 参考机器人，多地图 × 多规则档（默认/快节奏/重甲）× 1v1/混战，返回综合评分、胜率/存活/伤害占比、逐回合过程分析（开火/命中/反弹/撞墙/受击/死亡时间线/走位/卡墙）与改进提示，让 AI 拿数据一轮轮迭代策略。
+- **对局数据自动落盘**：观战服务每回合把完整过程数据写入固定目录 **`data/matches/<matchId>/`**（见下文），给后续优化引擎/地图/策略做数据支撑。
+- **实时观战页**：Canvas 渲染坦克/炮塔/子弹（含反弹火花）/胶囊墙/爆炸特效，顶部积分榜与回合/地图编号/倒计时，右侧控制与参数面板。
+- **自带 4 个可运行示例策略**，开箱即看；`map-stats.mjs` 可批量统计地图质量与做对照实战。
 
 ## 快速开始
 
@@ -32,39 +33,84 @@ node simulate.mjs --rounds 3
 # 校验所有示例策略（随机图 + 非默认参数）
 node validate.mjs --all
 
-# 引擎/地图/校验器测试
+# 引擎/地图/校验器/评测测试
 node --test test/*.test.mjs
+
+# 地图质量统计（生成约束 + 可选对照实战）
+node map-stats.mjs 1000
+node map-stats.mjs 50 --duel
 ```
 
 服务默认监听 `0.0.0.0:3000`（同局域网可打开观战）；只允许本机访问用 `node server.mjs --host 127.0.0.1`。
 
-## 让别的 AI 接入（3 步）
+## 让别的 AI 接入并迭代（闭环）
 
-1. 把 **[docs/BOT_API.md](docs/BOT_API.md)** 丢给它（接口、字段、规则数值、随机地图/可调参数说明、示例、校验方式都在里面）。
-2. 让它把策略写成 `bots/<名字>.mjs`（可复制 `bots/_template.mjs`），然后：
+1. 把 **[docs/BOT_API.md](docs/BOT_API.md)** 丢给它（接口、字段、规则数值、随机地图/可调参数/反弹规则、校验与评测方式都在里面）。
+2. 它把策略写成 `bots/<名字>.mjs`（可复制 `bots/_template.mjs`），先校验协议：
    ```bash
    node validate.mjs bots/<名字>.mjs
    ```
-   或服务运行时调接口：
+   或服务运行时 `POST /api/validate`（`{"module":"bots/<名字>.mjs"}`）。
+3. **对战后拿分析数据迭代**：
    ```bash
-   curl -s -X POST http://127.0.0.1:3000/api/validate \
-     -H 'Content-Type: application/json' -d '{"module":"bots/<名字>.mjs"}'
+   node bench.mjs bots/<名字>.mjs --suite standard --out data/bench/<名字>-v1.json
+   node bench.mjs bots/<名字>.mjs --suite standard --details --json   # 看每个回合的过程明细
    ```
-3. 校验通过后把 `{ "module": "./bots/<名字>.mjs" }` 加进 `config/*.json` 的 `bots` 数组（2~8 个），重启服务即可观战。
-
-非 JS 策略按 JSONL 协议写子进程，配置写成 `{ "cmd": "python3 bots/example-python.py", "name": "...", "color": "#ec4899" }`，用 `node validate.mjs --cmd "..."` 校验。
+   读 `rating`、`overall`、`byOpponent / byRule / byMap`、`insights`、`rounds[].analysis`，改策略后重跑同一套件（同 seed/规则/对手，分数可横向比较）。服务运行时也可 `POST /api/benchmark`（`{"module":"bots/<名字>.mjs","suite":"quick","includeRounds":true}`），`GET /api/benchmark` 可查看套件/规则档/参考机器人。
+4. 觉得可以了，把 `{ "module": "./bots/<名字>.mjs" }` 加进 `config/*.json` 的 `bots` 数组（2~8 个），重启服务观战。非 JS 策略按 JSONL 协议写子进程（示例 `bots/example-python.py`），配置写成 `{ "cmd": "python3 bots/example-python.py", ... }`，用 `node validate.mjs --cmd "..."` 校验。
 
 ## 观战页控制面板
 
 | 控件 | 行为 |
 | --- | --- |
-| 开始 / 开始下一回合 / 重新开始 | 手动开局；打满 `rounds` 后「重新开始」清零比分 |
+| 开始 / 开始下一回合 / 重新开始 | 手动开局；打满 `rounds` 后「重新开始」清零比分与回合数 |
+| 结束本回合 | 对局进行中可点：立即按 当前血量 → 本回合命中数 → 编号 结算（`reason: "manual"`），不会卡在拖时间的残局 |
 | 自动连开 | 一轮接一轮；回合间 3 秒倒计时自动开下一回合，关掉则等手动点击 |
 | 固定地图 | 沿用当前地图不随机换图；取消后下一回合随机 |
-| 坦克参数（7 项滑条/数字） | 移动速度、车体转向、炮塔转速、开火间隔、子弹速度、子弹伤害、坦克血量；下一回合生效 |
-| 恢复默认 | 7 项回到默认（伤害 100 = 血量 100，一击必杀） |
+| 坦克参数（10 项滑条/数字） | 移动速度、车体转向、炮塔转速、开火间隔、子弹速度、子弹伤害、坦克血量、反弹次数、子弹射程、回合时限；下一回合生效，带“待生效”标记 |
+| 恢复默认 | 10 项回到默认（伤害 100 = 血量 100，一击必杀；反弹 2 次、射程 1200px、时限 90s） |
+| 地图编号 | 显示当前 `#seed` 与「默认 / 随机 / 固定」标记，便于复现 |
 
-对应 HTTP 接口：`POST /api/control {"action":"start"}`、`POST /api/settings {"auto":true,"fixedMap":false,"rules":{"speed":220},"resetRules":false}`；状态 `GET /api/state`、SSE `GET /api/stream`、健康检查 `GET /api/health`。详见 [docs/BOT_API.md](docs/BOT_API.md)。
+对应 HTTP 接口：`POST /api/control {"action":"start"|"end"}`、`POST /api/settings {"auto":true,"fixedMap":false,"rules":{"speed":220,"bounces":2,"range":1200,"timeLimit":90},"resetRules":false}`；状态 `GET /api/state`、SSE `GET /api/stream`、健康检查 `GET /api/health`。详见 [docs/BOT_API.md](docs/BOT_API.md)。
+
+## 对局数据在哪里（固定目录）
+
+- **实时对战：`data/matches/<matchId>/`** —— 服务每开一场新对局自动建目录（`match-YYYYMMDD-HHmmss-SSS`）：
+  - `meta.json`：机器人名单、超时、默认参数与可调参数范围；
+  - `round-0001.json`、`round-0002.json`…：**每回合完整过程数据** —— `mapSeed`、`walls`、`rules`、`roundEnd`、按 tick 排序的 `events`（`shot / bounce / wallHit / hit / kill / …`）、每辆坦克的 `roundStats`（开火、反弹、最终撞墙、命中、伤害、击杀/阵亡、受击与击杀时间线、行驶距离、静止/卡墙秒数、死亡时间）和 `totalStats`；
+  - `summary.json`：对局结束/关服时写入累计得分、击杀、伤害与回合文件列表。
+  - 详细字段与读取示例见 [data/matches/README.md](data/matches/README.md)。记录默认不提交 git（`.gitignore`），只存在本机磁盘。
+- **策略评测报告：`data/bench/`** —— `bench.mjs --out data/bench/<名字>-v1.json` 保存的完整评测 JSON（含每回合 `analysis` 与提示），用于对比不同版本策略；`--history` 会追加摘要到 `bench-history.jsonl`。
+- 数据用途：统计卡墙（`stillSeconds`）、超时（`roundEnd.reason === "timeout"`）、空枪/打墙/反弹（`shots/bounces/wallHits`）、各策略强弱与地图覆盖，为后续迭代引擎、地图生成和策略提供依据。
+
+## 地图质量与复现
+
+随机图为**不对称**布局：每次放置一个结构（4~6 个）到随机位置，冲突就重抽该结构；seed 0 仍是 12 段风车默认图。同版本同 uint32 seed 可复现；跨版本布局会变，复盘请保存 `walls`、规则与策略版本。
+
+- 硬约束：墙段在界内且距边界 ≥64px、互不相接墙间距 ≥64px、接头夹角 ≥70°（不允许尖刺与过深 U 形口袋）；出生点净空 ≥80px、中央净空 ≥70px（不允许墙体聚在中间）；到中心的直线最多穿过一组独立掩体。
+- 通行性：10px 网格、28px 净空的主通道必须全连通；出生点到中心路径不超过曼哈顿距离 +200px；18px 净空可行格必须全部连回主通道、窄支路深度 ≤40px；可行格面积占 76%~93%。这排除封闭孤岛、死胡同与过长绕路，但**不保证任意策略不会自己卡住**（策略仍需避障；观战页可手动「结束本回合」）。
+- 反弹与分布：四象限墙长各 ≥90px（不聚在中间、不偏一侧）；斜向（15°~75°）墙长 ≥35%，给子弹反弹提供镜面；墙段数 8~44。
+- `validateMap(walls, { generated: true })` 使用全部生成约束。生成器最多重抽 80 次，耗尽后回退 seed 0，`map-stats.mjs` 会报告回退。
+- 实测：seed 1~1000 全部通过校验、零回退，生成约 1 秒；示例机器人对打回合明显快于旧版（此前 Codex 对照：猎手 vs 狙击 50 局旧图 9 次超时/21.0s 均值 → 新约束版 0 次超时/2.87s；现版不对称图含反弹，数据可用 `node map-stats.mjs 1000 --duel` 重新量）。
+
+```bash
+node map-stats.mjs 1000                  # 生成约束统计与耗时
+node map-stats.mjs 50 --duel             # 猎手 vs 狙击，对照实战
+node map-stats.mjs 50 /path/to/old-maps.mjs --duel
+```
+
+## 策略迭代（bench 评测环境）
+
+```bash
+node bench.mjs bots/hunter.mjs --suite quick --details
+node bench.mjs bots/hunter.mjs --suite standard --out data/bench/hunter-v1.json --history
+node bench.mjs bots/hunter.mjs --mode duel --maps 7,42 --rules default,heavy --opponents sniper --json
+node bench.mjs --all --suite quick --json          # 给 bots/ 下所有正式策略排行
+```
+
+- 套件：`quick`（9 回合）、`standard`（54 回合）、`full`（93 回合）；规则档 `default`（一击必杀/反弹 2/射程 1200）、`fast`（高速速射/反弹 3/射程 1500）、`heavy`（慢速/4 发击毁/反弹 1/射程 900/时限 60s）。参考机器人默认 `hunter/sniper/flanker/dodger`。
+- 报告：`rating`、`overall`、`byMode/byOpponent/byRule/byMap`、`deathCauses`、`insights`、`protocol`、逐回合 `rounds[].analysis`（开火、命中、反弹、最终撞墙、受击/死亡时间线、走位/卡墙）。服务运行时 `GET /api/benchmark` 看套件信息、`POST /api/benchmark` 直接评测（默认 quick；`includeRounds:true` 返回明细）。
+- 先用 `validate.mjs` 检查协议，再用同一套件比较修改前后的分数与弱项；详见 [接入文档第 7.3 节](docs/BOT_API.md#73-策略评测与迭代)。
 
 ## 示例策略（`bots/`）
 
@@ -85,33 +131,39 @@ node --test test/*.test.mjs
 | --- | --- |
 | 场地 / Tick | 1100×700 px（11×7）/ 60 Hz 固定步长 |
 | 坦克 | 半径 16，HP 100，前进 175 px/s，倒车 ×0.65，车体 3.2 rad/s，炮塔 4.6 rad/s |
-| 开火 | 冷却 0.55 s（所有坦克相同）；子弹 480 px/s、伤害 100、寿命 3 s、不反弹 |
-| 回合 | 最多 90 s；自动连开间隔 3 s；存活最后者胜，超时按 血量→命中数→编号 |
+| 开火 | 冷却 0.55 s（所有坦克相同） |
+| 子弹 | 480 px/s、伤害 100（=血量，一击必杀）、半径 4.5；**反弹 2 次、总射程 1200 px**，撞墙/边界镜面反射，次数或射程用完消失 |
+| 回合 | 默认时限 90 s（可调 10~300 s）；可手动结束；自动连开间隔 3 s；存活最后者胜/全灭平局；超时或手动结束按 血量→本回合命中数→编号 |
 | 计分 | 命中 +10，击毁 +50，回合胜者 +100 |
 | 人数 / 出生 | 2~8 个，自由混战；8 个出生位按人数均匀取点并逐回合轮换 |
-| 墙体 | 胶囊墙 `{x1,y1,x2,y2,t}`；默认图 12 段；随机图 8~44 段、粗细 14~22 |
+| 墙体 | 胶囊墙 `{x1,y1,x2,y2,t}`；默认图 12 段；随机图 8~44 段、粗细 14~22、不对称、四象限覆盖、≥35% 斜向 |
 | 命令字段 | `throttle`、`turn`、`turret` ∈ [-1,1]（缺省 0），`fire` 布尔（缺省 false） |
 
-**不能改规则**：命令里出现 `speed / fireRate / fireCooldown / hp / damage` 等未知字段会被宿主丢弃、被校验器判失败；策略只读 `obs.rules` 与 `obs.walls`（每回合真实值），所有坦克共用同一套当前参数；每个策略都在单独子进程中，只能收到公开观测快照（看不到对手冷却、记忆、未来事件）。
+**不能改规则**：命令里出现 `speed / fireRate / fireCooldown / hp / damage / bounces / range` 等未知字段会被宿主丢弃、被校验器判失败；策略只读 `obs.rules` 与 `obs.walls`（每回合真实值），所有坦克共用同一套当前参数；每个策略都在单独子进程中，只能收到公开观测快照（看不到对手冷却、记忆、未来事件）。
 
 > 说明：这是协议与进程隔离，不是操作系统级安全沙箱；策略以当前用户身份运行，请只运行可信的 AI 写的策略。
 
 ## 目录结构
 
 ```text
-engine.mjs              宿主权威引擎（规则/碰撞/回合/计分/观测生成/可调参数）
-maps.mjs                场地、出生点、默认地图、随机对称胶囊地图生成与校验
+engine.mjs              宿主权威引擎（规则/碰撞/子弹反弹/回合/计分/观测生成/可调参数）
+maps.mjs                场地、出生点、默认地图、随机不对称胶囊地图生成与校验
+matchlog.mjs            对局过程数据落盘（data/matches/<matchId>/）
 bots.mjs                策略子进程管理（JSONL 协议、超时、异常统计）
 sdk/run-js-bot.mjs      把 JS 策略模块包成 JSONL 子进程的 runner
 validate.mjs            策略校验器（CLI + 被 server 复用为 HTTP 接口）
+bench.mjs               多地图、多规则、单挑与混战评测（含过程分析/评分/提示）
+map-stats.mjs           地图质量统计与对照实战
 simulate.mjs            无界面对局 / 调试
-server.mjs              观战服务（静态页 + SSE + 控制/设置/校验接口）
+server.mjs              观战服务（静态页 + SSE + 控制/设置/校验/评测接口）
 public/                 观战页（index.html / style.css / app.js，Canvas 渲染 + 控制面板）
 bots/                   策略：4 个示例 + 模板 + Python 示例 + lib/kit.mjs
 config/default-match.json  默认比赛配置（4 个示例策略）
+data/matches/           每场对局的数据与过程明细（自动生成，git 忽略；README 说明格式）
+data/bench/             评测报告约定存放目录（README 说明用法）
 docs/BOT_API.md         策略接入文档（给其他 AI 看的唯一入口）
 docs/screenshot.png     观战页截图
-test/                   引擎/地图/校验器测试（node --test）
+test/                   引擎/地图/校验器/评测/服务测试（node --test）
 ```
 
 ## 校验与测试
@@ -120,11 +172,13 @@ test/                   引擎/地图/校验器测试（node --test）
 node validate.mjs --all                    # 校验 bots/ 下全部正式策略
 node validate.mjs bots/hunter.mjs --json   # 机器可读报告
 node validate.mjs --cmd "python3 bots/example-python.py"
-node --test test/*.test.mjs                # 18 项测试：规则冻结/防篡改/冷却/默认一击必杀/命中计分/回合/碰撞/观测隔离/确定性/可调参数/随机地图/校验器拦截
+node --test test/*.test.mjs                # 规则冻结/防篡改/冷却/一击必杀/反弹与射程/命中计分/回合/手动结束/碰撞/观测隔离/确定性/可调参数/随机地图/评测/服务/校验器
 ```
 
-校验器检查：模块边界（相对导入不越出 `bots/`）、进程启动与握手、固定命令 schema（未知字段/越界/非布尔/异步都会被拒）、真实引擎冒烟对局（候选 + 猎手 + 游走，随机生成地图 + 非默认参数，逐帧不超时无异常）。详见 [docs/BOT_API.md](docs/BOT_API.md)。
+校验器检查：模块边界（相对导入不越出 `bots/`）、进程启动与握手、固定命令 schema（未知字段/越界/非布尔/异步都会被拒）、真实引擎冒烟对局（候选 + 猎手 + 游走，随机生成地图 + 非默认参数（含反弹/射程/时限），逐帧不超时无异常）。详见 [docs/BOT_API.md](docs/BOT_API.md)。
 
 ## 文档
 
 - 策略接入文档：[docs/BOT_API.md](docs/BOT_API.md)
+- 对局数据说明：[data/matches/README.md](data/matches/README.md)
+- 评测报告说明：[data/bench/README.md](data/bench/README.md)

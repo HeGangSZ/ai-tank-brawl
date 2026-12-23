@@ -32,7 +32,8 @@
       <aside class="panel" id="panel" aria-label="对局控制与参数">
         <section class="panel-sec">
           <div class="sec-title">对局控制</div>
-          <button id="startBtn" class="primary-btn" type="button">开始</button>
+          <button id="startBtn" disabled class="primary-btn" type="button">开始</button>
+          <button id="endBtn" disabled class="secondary-btn" type="button">结束本回合</button>
           <label class="toggle-row">
             <input type="checkbox" id="autoToggle">
             <span class="toggle-track"><span class="toggle-thumb"></span></span>
@@ -47,7 +48,7 @@
             <span>地图 <b id="mapSeedLabel">#000000</b></span>
             <span class="badge" id="mapModeLabel">默认</span>
           </div>
-          <div class="hint" id="applyHint"></div>
+          <div class="hint" id="applyHint" role="status"></div>
         </section>
         <section class="panel-sec">
           <div class="sec-head">

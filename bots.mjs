@@ -1,9 +1,8 @@
 // bots.mjs —— 宿主侧机器人进程管理：只用 JSONL 协议与子进程通信。
 // 每条策略都跑在独立子进程里；宿主永远不把内部对象交给策略。
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import readline from "node:readline";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RULES, WALLS, sanitizeCommand } from "./engine.mjs";
@@ -32,7 +31,13 @@ export function resolveModulePath(modulePath) {
     throw new Error(`策略模块必须放在 bots/ 目录内: ${modulePath}`);
   }
   if (!/\.(mjs|js)$/.test(abs)) throw new Error(`策略模块必须是 .mjs 或 .js 文件: ${modulePath}`);
-  return abs;
+  if (!existsSync(abs)) return abs;
+  const real = realpathSync(abs);
+  const inside = path.relative(realpathSync(BOTS_DIR), real);
+  if (inside.startsWith("..") || path.isAbsolute(inside) || !/\.m?js$/.test(real)) {
+    throw new Error("策略模块实际路径必须是 bots/ 目录内的 JS 文件");
+  }
+  return real;
 }
 
 export function normalizeSpec(raw, index) {
@@ -40,6 +45,7 @@ export function normalizeSpec(raw, index) {
     raw = /\.(mjs|js)$/.test(raw) ? { module: raw } : { cmd: raw };
   }
   if (!raw || typeof raw !== "object") throw new Error(`第 ${index + 1} 个机器人配置格式不对`);
+  if ("module" in raw && "cmd" in raw) throw new Error("module 与 cmd 必须二选一");
   const spec = { id: `t${index}` };
   if (typeof raw.module === "string") {
     spec.module = resolveModulePath(raw.module);
@@ -65,8 +71,13 @@ export function normalizeSpec(raw, index) {
   return spec;
 }
 
+const activeBots = new Set();
+export function stopBots() {
+  for (const bot of activeBots) bot.stop();
+}
+
 export class BotProcess {
-  constructor(spec, { timeoutMs = 80, verbose = false } = {}) {
+  constructor(spec, { timeoutMs = 80, verbose = false, signal } = {}) {
     this.spec = spec;
     this.id = spec.id;
     this.name = spec.fallbackName;
@@ -74,7 +85,9 @@ export class BotProcess {
     this.kind = spec.kind;
     this.author = null;
     this.description = null;
-    this.timeoutMs = timeoutMs;
+    this.timeoutMs = parseTimeout(timeoutMs);
+    this.signal = signal;
+    this.onAbort = () => this.stop();
     this.verbose = verbose;
     this.waiters = [];
     this.dead = false;
@@ -89,6 +102,16 @@ export class BotProcess {
   }
 
   async start() {
+    if (this.proc || this.dead || this.signal?.aborted) throw new Error("进程已启动或已取消");
+    try {
+      return await this.#start();
+    } catch (error) {
+      this.stop();
+      throw error;
+    }
+  }
+
+  async #start() {
     const isModule = this.kind === "module";
     let command;
     let args;
@@ -113,15 +136,34 @@ export class BotProcess {
     } catch (err) {
       throw new Error(`启动机器人失败: ${err.message}`);
     }
+    activeBots.add(this);
+    this.signal?.addEventListener("abort", this.onAbort, { once: true });
     this.proc.on("error", (err) => {
       this.stderrTail += `\n[spawn error] ${err.message}`;
       this.#markDead(`spawn error: ${err.message}`);
     });
-    this.proc.stdin.on("error", () => {});
-    const rl = readline.createInterface({ input: this.proc.stdout, crlfDelay: Infinity });
-    rl.on("line", (line) => this.#onLine(line));
+    for (const stream of [this.proc.stdin, this.proc.stdout, this.proc.stderr]) {
+      stream.on("error", err => this.#markDead("管道异常：" + err.message));
+    }
+    // readline 对没有换行的输出会无限缓存。按字节限制每条协议消息。
+    let pending = Buffer.alloc(0);
+    this.proc.stdout.on("data", chunk => {
+      let start = 0;
+      while (start < chunk.length && !this.dead) {
+        const end = chunk.indexOf(10, start);
+        const part = chunk.subarray(start, end < 0 ? chunk.length : end);
+        if (pending.length + part.length > 65536) return this.#markDead("协议行超过 64 KiB");
+        pending = pending.length ? Buffer.concat([pending, part]) : part;
+        if (end < 0) break;
+        this.#onLine(pending.toString("utf8"));
+        pending = Buffer.alloc(0);
+        start = end + 1;
+      }
+    });
+    this.proc.stdout.on("end", () => this.#markDead("协议输出已关闭"));
+    this.proc.stderr.setEncoding("utf8");
     this.proc.stderr.on("data", (chunk) => {
-      const text = chunk.toString("utf8");
+      const text = chunk;
       this.stderrTail = (this.stderrTail + text).slice(-2000);
       if (this.verbose) process.stderr.write(`[${this.name}] ${text}`);
     });
@@ -135,8 +177,8 @@ export class BotProcess {
       walls: JSON.parse(JSON.stringify(WALLS)),
       bot: { id: this.id, name: this.name, color: this.color },
     };
-    const res = await this.#request(init, Math.max(3000, this.timeoutMs));
-    if (res.dead) {
+    const res = await this.#request(init, 3000);
+    if (res.dead || this.dead) {
       await new Promise((resolve) => setTimeout(resolve, 40));
       const detail = this.stderrTail.trim().slice(-400);
       throw new Error(`${this.name} 启动失败: ${this.exitInfo || "进程提前退出"}${detail ? ` | ${detail}` : ""}`);
@@ -163,6 +205,9 @@ export class BotProcess {
     if (this.dead) return;
     this.dead = true;
     this.exitInfo = reason;
+    this.signal?.removeEventListener("abort", this.onAbort);
+    activeBots.delete(this);
+    this.#terminate();
     for (const entry of this.waiters.splice(0)) {
       clearTimeout(entry.timer);
       if (!entry.done) entry.finish({ timeout: false, dead: true, msg: null });
@@ -171,10 +216,7 @@ export class BotProcess {
 
   #onLine(line) {
     const entry = this.waiters.shift();
-    if (!entry) {
-      if (this.verbose) process.stderr.write(`[${this.name}] 忽略多余输出: ${line.slice(0, 120)}\n`);
-      return;
-    }
+    if (!entry) return this.#markDead("收到多余的 stdout 输出");
     clearTimeout(entry.timer);
     if (entry.done) return;
     let msg = null;
@@ -221,17 +263,17 @@ export class BotProcess {
   async think(obs) {
     if (this.dead) return { cmd: { ...IDLE }, dead: true };
     const res = await this.#request({ type: "obs", ...obs }, this.timeoutMs);
-    if (res.dead) return { cmd: { ...IDLE }, dead: true };
+    if (res.dead || this.dead) return { cmd: { ...IDLE }, dead: true };
     if (res.timeout) {
       this.timeouts += 1;
       this.lastError = "响应超时";
       return { cmd: { ...this.lastCmd, fire: false }, timeout: true };
     }
     const msg = res.msg;
-    if (!msg || msg.type !== "cmd" || msg.error != null) {
+    if (!msg || msg.type !== "cmd" || msg.error != null || !msg.cmd || typeof msg.cmd !== "object" || Array.isArray(msg.cmd)) {
       this.errors += 1;
       this.lastError = String(
-        msg && msg.error != null ? msg.error : res.invalid ? "返回了非 JSON" : "返回格式错误（需要 {type:'cmd',cmd:{...}}）"
+        typeof msg?.error === "string" && msg.error ? msg.error : res.invalid ? "返回了非 JSON" : "返回格式错误（需要 {type:'cmd',cmd:{...}}）"
       ).slice(0, 200);
       return { cmd: { ...IDLE }, error: this.lastError, raw: msg ? msg.cmd : undefined };
     }
@@ -241,7 +283,12 @@ export class BotProcess {
   }
 
   stop() {
-    if (!this.proc || this.proc.exitCode !== null) return;
+    this.#markDead("已停止");
+  }
+
+  #terminate() {
+    // POSIX 的 shell 先退出时，仍需回收本次 detached 启动的进程组。
+    if (!this.proc?.pid) return;
     try {
       if (process.platform !== "win32") process.kill(-this.proc.pid, "SIGKILL");
       else this.proc.kill("SIGKILL");
@@ -279,7 +326,7 @@ export async function createBots(rawSpecs, opts = {}) {
   const specs = rawSpecs.map((raw, i) => normalizeSpec(raw, i));
   const timeoutMs = parseTimeout(opts.timeoutMs);
   const verbose = opts.verbose ?? process.env.BOT_DEBUG === "1";
-  const runtimes = specs.map((spec) => new BotProcess(spec, { timeoutMs, verbose }));
+  const runtimes = specs.map((spec) => new BotProcess(spec, { timeoutMs, verbose, signal: opts.signal }));
   try {
     await Promise.all(runtimes.map((rt) => rt.start()));
   } catch (err) {
@@ -308,6 +355,7 @@ export async function loadMatchConfig(file) {
   }
   if (cfg.bots.length < 2) throw new Error("比赛配置 bots 至少需要 2 项");
   if (cfg.bots.length > RULES.maxBots) throw new Error(`比赛配置最多 ${RULES.maxBots} 个机器人`);
-  const rounds = cfg.rounds == null ? 0 : Number(cfg.rounds);
-  return { ...cfg, bots: cfg.bots, rounds: Number.isFinite(rounds) && rounds > 0 ? Math.floor(rounds) : 0 };
+  const rounds = cfg.rounds ?? 0;
+  if (!Number.isSafeInteger(rounds) || rounds < 0) throw new Error("rounds 必须是非负整数");
+  return { ...cfg, rounds };
 }
