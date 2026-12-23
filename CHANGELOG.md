@@ -1,0 +1,37 @@
+# Changelog
+
+## 2.2.0 — 2026-12-24
+
+### Game
+- Compact **900×900 square arena** (was 1400×900) with a denser, fairer
+  barrier layout for immediate, intense free-for-all fights.
+- Fast default pacing: speed 145, turret 2.8, cooldown 0.55 s, bullet 450,
+  30 s round limit. Four v34 bots average **~13 s** per round.
+- Randomized corner spawns: 4 tanks use all four corners with a fresh shuffle
+  every round; 2/3/5–8 bots follow dedicated fair layouts.
+- Timeout and multi-survivor manual endings are **draws** (no more picking a
+  winner by HP or index).
+- Per-tank **W / D / L** stats and a scoreboard; history replays at 20 Hz.
+
+### UI
+- Card-based control panel, two-column grouped tunables, **top W/D/L
+  scoreboard**, collapsed lineup picker above the Start button with search
+  (2–8 bots, live switch), replay viewer, no noisy timeout warnings.
+- **Auto-chain ON by default**; press **Space** to start the next round.
+
+### Tooling & docs
+- 42 archived strategy versions (DeepSeek / Codex v14–v34) under
+  `bots/versions/`; lineup helper `lineup.mjs`.
+- Bilingual README, architecture/API docs, CI workflow, contributing guide.
+
+## 1.0.0 — 2026-12-23
+
+- Initial deterministic 60 Hz engine, process-isolated JSONL bot protocol,
+  validator, benchmark/experiment tools, live SSE spectator, maps, bounces,
+  four sample bots and first AI league iteration.
+
+## Earlier snapshots
+
+- `v2.1-codex-pacing-1400x900` — Codex pacing + 1400×900 bounce-map pass.
+- `v2.2-deepseek-square900-ffa` — compact 900×900 square FFA, draws,
+  scoreboard, history replay.

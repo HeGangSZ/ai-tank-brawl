@@ -81,14 +81,7 @@ body {
   flex: 0 0 auto;
 }
 .chip .name { color: var(--c, #111); overflow: hidden; text-overflow: ellipsis; }
-.chip .score {
-  font-weight: 600;
-  font-size: 12.5px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
 .chip.dead { opacity: .38; }
-.chip.err .name::after { content: " ⚠"; color: #dc2626; }
 .timer {
   flex: 0 0 auto;
   font-size: 21px;
@@ -521,4 +514,74 @@ input[type="range"].tune-range { height: 14px; }
   .tunables { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-.chip .score-unit { font-size: 10px; font-weight: 600; color: #9ca3af; margin-left: -1px; }
+/* 阵容可收起，候选列表单独滚动。 */
+.lineup { border: 1px solid #e8ebf0; border-radius: 10px; background: #f8f9fb; min-width: 0; }
+.lineup summary { padding: 9px; font-size: 13px; font-weight: 700; cursor: pointer; }
+.lineup summary .tiny-badge { float: right; font-size: 11px; font-variant-numeric: tabular-nums; }
+#lineupBox { min-width: 0; margin: 0; padding: 0 8px 8px; border: 0; display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr); }
+#lineupSearch, #lineupPool { background: white; border: 1px solid #e2e5ea; border-radius: 8px; }
+#lineupSearch { font: inherit; font-size: 12px; padding: 7px 9px; width: 100%; }
+#lineupChosen { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+#lineupPool { max-height: 144px; overflow-y: auto; overscroll-behavior: contain; padding: 3px; }
+.lineup button[data-add], .lineup button[data-remove] {
+  display: flex; align-items: center; min-width: 0; width: 100%; gap: 6px;
+  font-weight: 600; font-family: inherit; font-size: 12px; text-align: left;
+  cursor: pointer; border: 0; border-radius: 6px; padding: 6px; color: #374151; background: transparent;
+}
+.lineup button[data-remove] { background: #fff; border: 1px solid #e8ebf0; font-size: 11.5px; padding: 4px 6px; }
+.lineup button span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lineup button small { display: block; font-size: 10px; color: var(--muted); font-weight: 400; }
+.lineup button i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.lineup button:hover:enabled { background: #edf2f8; }
+.lineup button:disabled { opacity: .5; cursor: default; }
+#lineupNote { font-size: 11px; color: #92400e; overflow-wrap: anywhere; }
+#lineupNote:empty, #lineupChosen:empty { display: none; }
+
+/* 顶部计分板（胜/平/负） */
+.top-score {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 26px;
+  border-bottom: 1px solid var(--line);
+  background: #fbfcfd;
+  min-width: 0;
+}
+.top-score-title {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  color: #8b93a3;
+  white-space: nowrap;
+}
+.scoreboard-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 1px 0;
+}
+.scoreboard-strip::-webkit-scrollbar { display: none; }
+.scoreboard-strip .score-row {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 4px 10px;
+  gap: 6px;
+  background: #fff;
+  border: 1px solid #e8ebf0;
+  box-shadow: none;
+}
+.scoreboard-strip .score-row .sname { flex: 0 1 auto; max-width: 150px; font-size: 11px; }
+.scoreboard-strip .score-row .wdl { gap: 6px; font-size: 10.5px; color: #9aa3b2; }
+.scoreboard-strip .score-row .wdl b { font-size: 11px; color: #111827; }
+@media (max-width: 860px) {
+  .top-score { padding: 7px 14px; }
+}

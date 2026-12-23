@@ -40,7 +40,7 @@ function parseArgs(argv) {
   const out = {
     port: Number(process.env.PORT) || 3000,
     host: process.env.HOST || "0.0.0.0",
-    match: "config/default-match.json",
+    match: "config/lineup.active.json",
     rounds: null,
     timeoutMs: undefined,
     allowRemoteValidate: false,
@@ -64,7 +64,7 @@ function parseArgs(argv) {
 
 const USAGE = [
   "AI 坦克激荡 观战服务",
-  "用法: node server.mjs [--port 3000] [--host 0.0.0.0] [--match config/default-match.json] [--rounds 0] [--timeout 80]",
+  "用法: node server.mjs [--port 3000] [--host 0.0.0.0] [--match config/lineup.active.json] [--rounds 0] [--timeout 80]",
   "  --rounds 0 表示无限回合；>0 表示打满 N 回合后结束",
   "  --allow-remote-validate 允许非本机访问 /api/validate（默认仅 127.0.0.1）",
   "启动后在观战页点「开始」或打开「自动连开」；地图/参数/固定地图都在观战页右侧面板调整。",
@@ -98,19 +98,21 @@ try {
 
 // ------------------------------ 对局状态 ------------------------------
 // 模式：手动开始 / 自动连开；地图：随机换图 / 固定沿用当前图；参数：待生效（下一回合开始生效）
-let autoMode = false;
+let autoMode = true;
 let fixedMap = false;
 let currentSeed = 0;
 let pendingRules = { ...DEFAULT_TUNING };
 
-const engine = new GameEngine({
-  bots: runtimes.map((rt) => ({ id: rt.id, name: rt.name, color: rt.color })),
+const createEngine = (bots, walls) => new GameEngine({
+  bots: bots.map((rt) => ({ id: rt.id, name: rt.name, color: rt.color })),
   roundLimit: args.rounds,
   rules: makeRules(pendingRules),
-  walls: DEFAULT_WALLS,
+  walls,
   mapSeed: currentSeed,
   autoStart: false,
 });
+
+let engine = createEngine(runtimes, DEFAULT_WALLS);
 
 // 每场对局自动落盘到固定目录 data/matches/<matchId>/（meta.json / round-*.json / summary.json）
 const createLogger = (previousWrites) => new MatchLogger({
@@ -124,7 +126,7 @@ let matchLogger = createLogger();
 
 function makeSnapshot() {
   const snap = engine.snapshot();
-  snap.bots = runtimes.map((rt) => rt.info());
+  snap.bots = runtimes.map((rt) => ({ ...rt.info(), module: moduleName(rt) }));
   snap.timeoutMs = args.timeoutMs;
   snap.roundLimit = args.rounds;
   snap.settings = {
@@ -193,7 +195,7 @@ async function tickOnce() {
     const activeRound = engine.round;
     const results = await Promise.all(runtimes.map((rt, i) => rt.think(engine.observationFor(i))));
     // 等待策略期间可能收到手动结束和重开，旧指令不能进入新回合。
-    if (engine.phase !== "playing" || engine.round !== activeRound || matchLogger !== activeLogger) return false;
+    if (switching || engine.phase !== "playing" || engine.round !== activeRound || matchLogger !== activeLogger) return false;
     engine.step(dt, results.map((r) => r.cmd));
     matchLogger.ingest(engine);
     if (engine.phase === "intermission" && !autoMode) {
@@ -218,11 +220,12 @@ async function tickOnce() {
   return false;
 }
 
+let switching = false;
 let busy = false;
 let lastTime = performance.now();
 let acc = 0;
 const timer = setInterval(async () => {
-  if (busy) return;
+  if (busy || switching) return;
   busy = true;
   try {
     const now = performance.now();
@@ -450,6 +453,81 @@ async function handleHistory(req, res, url) {
 }
 
 // ------------------------------ 控制 / 设置接口 ------------------------------
+function moduleName(rt) {
+  return rt.spec.module ? path.relative(ROOT, rt.spec.module).split(path.sep).join("/") : null;
+}
+
+// 只枚举两个目录的普通文件，不跟随符号链接，也不在宿主进程执行策略。
+async function listModules() {
+  const root = await readdir(path.join(ROOT, "bots"), { withFileTypes: true });
+  const files = (entries, dir) => entries
+    .filter((e) => e.isFile() && !e.name.startsWith("_") && e.name.endsWith(".mjs"))
+    .map((e) => dir + "/" + e.name).sort();
+  const active = files(root, "bots");
+  if (!root.some((e) => e.name === "versions" && e.isDirectory())) return active;
+  const versions = await readdir(path.join(ROOT, "bots/versions"), { withFileTypes: true });
+  return active.concat(files(versions, "bots/versions").reverse());
+}
+
+async function describeModule(module) {
+  const source = await readFile(path.join(ROOT, module), "utf8");
+  const meta = source.match(/export\s+const\s+meta\s*=\s*\{([\s\S]*?)\}/)?.[1] || "";
+  const fields = {};
+  for (const [, key, , value] of meta.matchAll(/\b(name|color|author|description)\s*:\s*(["'])(.*?)\2/g)) {
+    fields[key] = value;
+  }
+  return {
+    module, name: fields.name || path.basename(module, ".mjs"),
+    color: /^#[\da-f]{6}$/i.test(fields.color) ? fields.color : "#64748b",
+    author: fields.author || "", description: fields.description || "",
+    group: module.startsWith("bots/versions/") ? "历史版本" : "现役",
+  };
+}
+
+async function handleLineup(req, res) {
+  if (req.method === "GET") {
+    const available = await Promise.all((await listModules()).map(describeModule));
+    const selected = runtimes.map((rt) => ({ module: moduleName(rt), name: rt.name, color: rt.color }));
+    return sendJson(res, 200, { available, selected, min: 2, max: RULES.maxBots });
+  }
+  if (req.method !== "POST") return sendJson(res, 405, { error: "只支持 GET / POST" });
+  const body = await readJsonBody(req, res);
+  if (!body) return;
+  const { modules } = body;
+  if (Object.keys(body).length !== 1 || !Array.isArray(modules) || modules.length < 2 || modules.length > RULES.maxBots) {
+    return sendJson(res, 400, { error: "请用 modules 数组选择 2~8 个模型" });
+  }
+  if (new Set(modules).size !== modules.length) return sendJson(res, 400, { error: "模型不能重复" });
+  const allowed = new Set(await listModules());
+  if (modules.some((m) => !allowed.has(m))) return sendJson(res, 400, { error: "模型不存在或不在候选列表中" });
+  if (switching || shuttingDown) return sendJson(res, 409, { error: "服务正在切换阵容或关闭" });
+  if (modules.length === runtimes.length && modules.every((m, i) => m === moduleName(runtimes[i]))) {
+    return sendJson(res, 409, { error: "阵容没有变化" });
+  }
+
+  switching = true;
+  let nextBots;
+  try {
+    nextBots = await createBots(modules.map((module) => ({ module })), { timeoutMs });
+    if (shuttingDown || nextBots.some((rt) => rt.dead)) throw new Error("策略进程已停止");
+    const nextEngine = createEngine(nextBots, engine.walls);
+    await matchLogger.close(engine, "lineup");
+    for (const rt of runtimes) rt.stop();
+    runtimes = nextBots;
+    engine = nextEngine;
+    matchLogger = createLogger();
+    broadcast();
+    sendJson(res, 200, { ok: true, state: JSON.parse(latest) });
+  } catch (err) {
+    if (nextBots && runtimes !== nextBots) for (const rt of nextBots) rt.stop();
+    sendJson(res, 500, { error: "切换阵容失败：" + err.message });
+  } finally {
+    acc = 0;
+    lastTime = performance.now();
+    switching = false;
+  }
+}
+
 async function handleControl(req, res) {
   if (req.method !== "POST") {
     sendJson(res, 405, { error: "请用 POST /api/control，body: {\"action\":\"start\"}" });
@@ -457,6 +535,7 @@ async function handleControl(req, res) {
   }
   const body = await readJsonBody(req, res);
   if (!body) return;
+  if (switching) return sendJson(res, 409, { error: "正在切换阵容" });
   if (body.action === "start" && Object.keys(body).length === 1) {
     const started = startNextRound();
     sendJson(res, 200, { ok: true, started, phase: engine.phase, round: engine.round, mapSeed: currentSeed });
@@ -486,6 +565,7 @@ async function handleSettings(req, res) {
   }
   const body = await readJsonBody(req, res);
   if (!body) return;
+  if (switching) return sendJson(res, 409, { error: "正在切换阵容" });
 
   if (Object.keys(body).some(k => !["auto","fixedMap","rules","resetRules"].includes(k))) {
     return sendJson(res, 400, { error:"未知设置字段" });
@@ -789,6 +869,7 @@ async function handle(req, res) {
     });
     return;
   }
+  if (pathname === "/api/lineup") return handleLineup(req, res);
   if (pathname === "/api/control") {
     await handleControl(req, res);
     return;

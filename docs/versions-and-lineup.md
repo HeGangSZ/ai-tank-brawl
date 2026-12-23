@@ -5,7 +5,7 @@
 
 ## 开局选阵工具 `lineup.mjs`
 
-> 注：本机 Codex 账号在完成策略 v34 后触发 ChatGPT 用量上限（到 00:10），原计划由 Codex 实现的“页面内选阵面板”未能完成；当前先用同规则的独立选阵工具（不改动游戏引擎/服务器）满足开局前手动或自动选阵。恢复后可由 Codex 把同样的逻辑接到观战页。
+> 注：现在观战页已经内置“出战坦克”面板（在对局控制卡片里、“开始”按钮上方，默认折叠）：可搜索全部 48 个模型条目（现役 6 + 历史 42），加减 2~8 辆并点击「应用阵容」实时切换；下面的 `lineup.mjs` 仍可用于启动前批量/脚本选阵与生成 `config/lineup.active.json`。
 
 ```bash
 node lineup.mjs --list                      # 查看全部归档版本与评分
@@ -19,4 +19,4 @@ node lineup.mjs --auto --start --port 3000  # 生成 config/lineup.active.json �
 - **自动（默认）规则**：每个模型取 `ratings.json` 中登记的 champion（= 最新且实测最强，DeepSeek · v34 / Codex · v34），再从其余所有归档版本中随机抽 2 个旧版本（不重复、不与冠军重复）→ 4 车同场；每次 `--auto`/开始新对局前重新随机（可用 `--seed` 固定）。
 - **手动**：`--manual` 逗号传 2~8 个版本文件名/简名，校验存在且不重复后写入 `config/lineup.active.json`。
 - 生成文件即普通 `config/*.json`，可直接 `node server.mjs --match config/lineup.active.json --port 3000`；当前 `config/lineup.active.json` 是自动选阵（v34 两冠军 + 随机旧版本）。
-- 观战页、规则、引擎零改动；后续若 Codex 恢复，可在页面加选阵面板复用同一份 `ratings.json` 与逻辑。
+- 页面内 “出战坦克” 面板与 `lineup.mjs` 使用同一批模型文件；切换阵容不会改动规则与地图，只重启策略进程并清空当前对局比分。

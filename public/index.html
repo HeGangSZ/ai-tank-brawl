@@ -17,6 +17,10 @@
       <div class="chips" id="chips"></div>
       <div class="timer" id="timer">00:00.0</div>
     </header>
+    <div class="top-score" aria-label="胜平负计分板">
+      <span class="top-score-title">计分板 <span class="tiny-badge" id="scoreRound">0 回合</span></span>
+      <div id="scoreboard" class="scoreboard-strip" aria-label="胜平负计分板"></div>
+    </div>
     <div class="workspace">
       <main class="stage">
         <div class="arena-wrap" id="arenaWrap">
@@ -32,10 +36,20 @@
       <aside class="panel" id="panel" aria-label="对局控制与参数">
         <section class="panel-sec">
           <div class="sec-title">对局控制</div>
-          <button id="startBtn" disabled class="primary-btn" type="button">开始</button>
+          <details class="lineup">
+            <summary>出战坦克 2~8 <span id="lineupCount" class="tiny-badge"></span></summary>
+            <fieldset id="lineupBox" disabled aria-label="选择出战坦克">
+              <input id="lineupSearch" type="search" autocomplete="off" aria-label="搜索坦克、模型或版本" placeholder="搜索坦克/模型/版本…">
+              <div id="lineupChosen" aria-label="已选阵容"></div>
+              <div id="lineupPool" aria-label="可用模型"></div>
+              <button id="lineupApply" type="button" class="ghost-btn" disabled>应用阵容</button>
+              <div id="lineupNote" role="status">正在加载模型…</div>
+            </fieldset>
+          </details>
+          <button id="startBtn" disabled class="primary-btn" type="button" title="开始 / 开始下一回合（快捷键：空格）">开始</button>
           <button id="endBtn" disabled class="secondary-btn" type="button">结束本回合</button>
           <label class="toggle-row">
-            <input type="checkbox" id="autoToggle">
+            <input type="checkbox" id="autoToggle" checked>
             <span class="toggle-track"><span class="toggle-thumb"></span></span>
             <span class="toggle-text"><strong>自动连开</strong><em>回合结束后按连开间隔倒计时</em></span>
           </label>
@@ -49,13 +63,6 @@
             <span class="badge" id="mapModeLabel">默认</span>
           </div>
           <div class="hint" id="applyHint" role="status"></div>
-        </section>
-        <section class="panel-sec">
-          <div class="sec-head">
-            <div class="sec-title">计分板</div>
-            <span class="tiny-badge" id="scoreRound">0 回合</span>
-          </div>
-          <div id="scoreboard" class="scoreboard" aria-label="胜平负计分板"></div>
         </section>
         <section class="panel-sec">
           <div class="sec-head">

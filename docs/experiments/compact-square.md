@@ -15,7 +15,7 @@
 ## 2. 追加要求：时间到平局、计分板、历史回放
 
 - **超时不再乱判胜**：`engine.mjs` 在 `roundTime >= timeLimit` 且仍 ≥2 辆存活时 `reason="timeout"`、`winnerId=null`、`winnerName=null`，所有车 `roundsDrawn+1`；不再按血量/本回合命中/编号挑胜者。手动「结束本回合」在多人存活时同样判平局；只有剩 1 辆存活才胜。默认时限从 20s 放宽到 **30s**（仍可调 10~300s），给真正战斗留时间。
-- **计分板**：`engine.stats` 新增 `roundsDrawn` / `roundsLost`（已有 `roundsWon`），快照下发 `roundsDrawn/roundsLost`；观战页右侧新增「计分板」区，每个模型显示 **胜 / 平 / 负** 局数（跨本场当前对局累计，重开清零）。
+- **计分板**：`engine.stats` 新增 `roundsDrawn` / `roundsLost`（已有 `roundsWon`），快照下发 `roundsDrawn/roundsLost`；每个模型显示 **胜 / 平 / 负** 局数（跨本场当前对局累计，重开清零）；最初在右侧面板，后续按用户要求移到**顶部计分条**。
 - **历史对战网页回放**：
   - `matchlog.mjs` 每 3 tick（**20Hz**）记录一次轻量快照：坦克 `x,y,angle,turretAngle,alive,hp` 与子弹 `x,y,vx,vy,bounced`；写入每回合 `round-XXXX.json` 的 `replay.frames`（`fps:20`）。新产生回合自动带逐帧回放。
   - 服务端新增 `GET /api/history?limit=N`（最近历史回合列表）、`GET /api/history/round?matchId=&file=`（取该回合含 replay 的完整 JSON）；列表跳过 incomplete 与 0 时长的自动化测试记录。
@@ -48,7 +48,7 @@
 
 ## 5. 验证结果
 
-- `node --test test/*.test.mjs`：**49/49 通过**（新增：超时/手动多人存活平局与 W/D/L 统计；4 人随机换角；日志 replay 帧/20Hz）。
+- `node --test test/*.test.mjs`：**56/56 通过**（含：超时/手动多人存活平局与 W/D/L 统计；2~8 人出生布局；日志 replay 帧/20Hz；阵容切换接口）。
 - 强 AI 混战（DeepSeek v34 + Codex v34 + Codex v28 + DeepSeek v29，8 张 FFA 图，bench default）：**平均 13.1s、中位 10.2s、最短 8.08s、最长 22.75s、0 超时、7 淘汰 + 1 场同时阵亡平局**。报告：`data/iterations/ffa-square900-h1.json`（本机）。
 - 默认示例组 100 局（`data/experiments/run-100-square-h1`）：平均 5.71s、中位 5.17s、P95 11.22s、最长 18.57s、100 局全部淘汰、0 超时、0 卡墙；示例组弱于 v34，回合更快。
 - 现场对局（v34 阵容）：一局 20.1s、一局 8.7s，均在 20s 上下目标内；第一发 0.17~0.87s；开局四角分配每局随机变化。

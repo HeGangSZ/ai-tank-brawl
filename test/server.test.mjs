@@ -45,6 +45,7 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
     assert.equal((await settings({auto:true,rules})).status,400);
   }
   assert.equal((await state()).phase,"idle");
+  assert.equal((await state()).settings.auto, true);
   assert.equal((await settings({rules:{speed:800}})).body.current.rules.speed,320);
   assert.equal((await settings({rules:{speed:60},resetRules:true,fixedMap:true})).body.current.rules.speed,145);
   assert.equal((await settings({text:"a".repeat(65536)})).status,413);
@@ -62,6 +63,7 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   const plan = {...spec,maps:[0],mode:"duel",opponents:["hunter"]};
   assert.equal((await send("/api/benchmark",plan)).body.rounds,undefined);
   assert.equal((await send("/api/benchmark",{...plan,includeRounds:true})).body.rounds.length,1);
+  assert.equal((await settings({auto:false})).body.current.phase,"idle");
   assert.equal((await settings({auto:true})).body.current.phase,"playing");
   assert.match(stream.res.data,/"roundStart"/);
   assert.equal((await send("/api/control",{action:"start"})).body.started,false);
@@ -78,4 +80,32 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   assert.equal((await state()).rules.round.intermission,2.5);
   assert.equal((await state()).mapSeed,0);
 
+
+  const lineup = async () => (await send("/api/lineup", {}, "GET")).body;
+  const initial = await lineup();
+  assert.deepEqual([initial.min, initial.max], [2, 8]);
+  assert.equal(initial.selected.length, 4);
+  assert.ok(initial.selected.some((b) => b.module === "bots/versions/codex-v34.mjs"));
+  const pool = initial.available.map((b) => b.module);
+  assert.ok(initial.available.filter((b) => b.group === "历史版本").length >= 42);
+  assert.ok(initial.available.find((b) => b.module === spec.module && b.author && b.description));
+  assert.ok(!pool.includes("bots/_template.mjs"));
+  for (const modules of [[pool[0]], pool.slice(0, 9), [pool[0], pool[0]],
+    ...["bots/../server.mjs", "bots/lib/kit.mjs", "bots/_template.mjs", "bots/missing.mjs", null].map((m) => [m, pool[0]])]) {
+    assert.equal((await send("/api/lineup", { modules })).status, 400);
+  }
+  await settings({ auto:true });
+  const modules = pool.slice(0, 8);
+  const results = await Promise.all([modules, pool.slice(0, 2)].map((list) => send("/api/lineup", { modules:list })));
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  const next = results.find((r) => r.status === 200).body.state;
+  assert.equal(next.phase, "idle");
+  assert.equal(next.round, 0);
+  assert.equal(next.settings.auto, true);
+  assert.equal(next.settings.fixedMap, true);
+  assert.equal(next.settings.pendingRules.speed, 230);
+  assert.ok(next.tanks.every((t) => !t.score && !t.roundWins && !t.roundsLost && !t.roundsDrawn));
+  assert.deepEqual(await state(), next);
+  assert.deepEqual((await lineup()).selected, next.bots.map(({ module, name, color }) => ({ module, name, color })));
+  assert.equal((await send("/api/control", { action:"start" })).body.started, true);
 });

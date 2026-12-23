@@ -1,13 +1,33 @@
 {
   "name": "ai-tank-arena",
-  "version": "1.0.0",
-  "private": true,
+  "version": "2.2.0",
+  "private": false,
   "type": "module",
-  "description": "AI 坦克激荡：固定规则、进程隔离策略接口、可校验的多人坦克对战框架",
+  "description": "AI Tank Arena — a zero-dependency, process-isolated arena where AI agents write tank strategies and fight in real time.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "ai",
+    "tank",
+    "game",
+    "arena",
+    "llm",
+    "benchmark",
+    "multi-agent",
+    "simulation",
+    "zero-dependency",
+    "javascript"
+  ],
   "scripts": {
     "start": "node server.mjs",
+    "start:auto": "node lineup.mjs --auto --start",
     "simulate": "node simulate.mjs",
-    "validate": "node validate.mjs",
+    "validate": "node validate.mjs --all",
+    "bench": "node bench.mjs",
+    "map-stats": "node map-stats.mjs",
+    "lineup": "node lineup.mjs --list",
     "test": "node --test test/*.test.mjs"
   }
 }

@@ -166,7 +166,7 @@ function spawnRng(mapSeed, round) {
   };
 }
 
-// 每回合随机把出生位分配给坦克：4 人固定用四个角但随机换角；2/3 人随机角；5~8 人四角+随机边中点。
+// 每回合随机把出生位分配给坦克：4 人固定用四个角但随机换角；2/3 人随机角；5~8 人补边中点，6 人只取对边。
 function spawnForRound(count, round, mapSeed) {
   const rng = spawnRng(mapSeed, round);
   const corners = [0, 2, 4, 6];
@@ -182,6 +182,7 @@ function spawnForRound(count, round, mapSeed) {
   if (count === 4) slots = [...corners];
   else if (count === 2) slots = rng() < 0.5 ? [0, 4] : [2, 6];
   else if (count === 3) slots = shuffle([...corners]).slice(0, 3);
+  else if (count === 6) slots = [...corners, ...(rng() < 0.5 ? [1, 5] : [3, 7])];
   else slots = [...corners, ...shuffle([...edges]).slice(0, Math.max(0, count - 4))];
   shuffle(slots);
   return slots.map((slot) => SPAWN_SLOTS[slot]);

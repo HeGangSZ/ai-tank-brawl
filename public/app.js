@@ -203,9 +203,8 @@ function updateChips() {
       const el = document.createElement("div");
       el.className = "chip";
       el.style.setProperty("--c", t.color);
-      el.innerHTML = '<span class="dot"></span><span class="name"></span><span class="score"></span><span class="score-unit">分</span>';
+      el.innerHTML = '<span class="dot"></span><span class="name"></span>';
       el.querySelector(".name").textContent = t.name;
-      el.querySelector(".score").textContent = String(t.score);
       chipsEl.appendChild(el);
       chipMap.set(t.id, el);
     }
@@ -215,13 +214,9 @@ function updateChips() {
     if (!el) continue;
     el.style.setProperty("--c", t.color);
     const nameEl = el.querySelector(".name");
-    const scoreEl = el.querySelector(".score");
     if (nameEl.textContent !== t.name) nameEl.textContent = t.name;
-    const sc = String(t.score);
-    if (scoreEl.textContent !== sc) scoreEl.textContent = sc;
     el.classList.toggle("dead", !t.alive && state.phase !== "idle");
-    el.classList.remove("err");
-    el.title = `${t.name} · 累计得分 ${t.score} 分（命中 +10 / 击毁 +50 / 回合胜 +100）`;
+    el.title = t.name;
   }
 }
 
@@ -390,11 +385,107 @@ function syncTunables() {
   }
 }
 
+// ---------- 出战阵容：草稿只在应用或实时阵容变化时同步 ----------
+const lineupBox = document.getElementById("lineupBox");
+const lineupSearch = document.getElementById("lineupSearch");
+const lineupChosen = document.getElementById("lineupChosen");
+const lineupPool = document.getElementById("lineupPool");
+const lineupCount = document.getElementById("lineupCount");
+const lineupApply = document.getElementById("lineupApply");
+const lineupNote = document.getElementById("lineupNote");
+let lineup = null;
+let draft = [];
+let applying = false;
+
+function sameModules(a, b) {
+  return a.length === b.length && a.every((bot, i) => bot.module === b[i].module);
+}
+
+function renderLineup() {
+  if (!lineup) return;
+  const { available, selected, min, max } = lineup;
+  const changed = !sameModules(draft, selected);
+  const valid = draft.length >= min && draft.length <= max && draft.every((b) => available.some((a) => a.module === b.module));
+  lineupCount.textContent = draft.length + " / " + max;
+  lineupApply.disabled = !valid || !changed || applying;
+  lineupApply.textContent = applying ? "正在切换…" : "应用阵容";
+  lineupNote.textContent = !valid ? (draft.length < min ? "至少选择 2 辆坦克" : "请移除候选列表外的模型")
+    : changed ? "应用后结束当前对局，清零比分并关闭连开" : "";
+  lineupChosen.innerHTML = draft.map((bot, i) => {
+    const source = available.find((a) => a.module === bot.module)?.group || "自定义";
+    return `<button type="button" data-remove="${i}" title="${esc(bot.module || bot.name)}" aria-label="移除 ${esc(bot.name)}（${source}）">
+      <i style="--c:${esc(bot.color)}"></i><span>${esc(bot.name)}<small>${source}</small></span>×</button>`;
+  }).join("");
+  const query = lineupSearch.value.trim().toLowerCase();
+  lineupPool.innerHTML = available.map((bot, i) => {
+    const { name, color, author, description, module, group } = bot;
+    if (![name, author, description, module, group].some((s) => s.toLowerCase().includes(query))) return "";
+    const chosen = draft.some((b) => b.module === module);
+    return `<button type="button" data-add="${i}" title="${esc([module, author, description].join(" · "))}"
+      ${chosen || draft.length >= max ? "disabled" : ""}>
+      <i style="--c:${esc(color)}"></i><span>${esc(name)}</span><small>${group}</small>${chosen ? "已选" : "＋"}</button>`;
+  }).join("") || '<div class="hint">没有匹配的模型</div>';
+}
+
+async function loadLineup() {
+  try {
+    const res = await fetch("/api/lineup", { cache: "no-store" });
+    if (!res.ok) throw new Error("无法加载候选模型");
+    lineup = await res.json();
+    draft = [...lineup.selected];
+    renderLineup();
+  } catch (err) {
+    lineupNote.textContent = err.message;
+  }
+}
+
+lineupSearch.addEventListener("input", () => {
+  lineupPool.scrollTop = 0;
+  renderLineup();
+});
+lineupBox.addEventListener("click", (event) => {
+  const btn = event.target.closest("button");
+  if (!btn || btn.disabled || applying || replayMode || !lineup) return;
+  if (btn.hasAttribute("data-remove")) draft.splice(Number(btn.dataset.remove), 1);
+  else if (btn.hasAttribute("data-add")) draft.push(lineup.available[Number(btn.dataset.add)]);
+  else return;
+  renderLineup();
+});
+lineupApply.addEventListener("click", async () => {
+  if (applying || replayMode || lineupApply.disabled) return;
+  applying = true;
+  renderLineup();
+  syncControls();
+  try {
+    const result = await postJson("/api/lineup", { modules: draft.map((b) => b.module) });
+    if (!result?.ok) {
+      lineupNote.textContent = result?.error || "切换失败，请重试";
+      return;
+    }
+    if (!replayMode) ingest(result.state);
+    await Promise.all([loadLineup(), loadHistory(), (async () => {
+      const res = await fetch("/api/state", { cache: "no-store" });
+      if (!res.ok) throw new Error("无法刷新对局");
+      const snapshot = await res.json();
+      if (!replayMode) ingest(snapshot);
+    })()]);
+  } catch (err) {
+    showHintError(err.message);
+  } finally {
+    applying = false;
+    const message = lineupNote.textContent;
+    renderLineup();
+    lineupNote.textContent = message;
+    syncControls();
+  }
+});
+
 function syncControls() {
+  lineupBox.disabled = replayMode || applying || !state;
   if (posting || !state || !state.settings) return;
   const s = state.settings;
-  if (replayMode) {
-    startBtn.textContent = "历史回放中…";
+  if (replayMode || applying) {
+    startBtn.textContent = replayMode ? "历史回放中…" : "切换阵容中…";
     startBtn.disabled = true;
     endBtn.disabled = true;
     autoToggle.disabled = true;
@@ -408,15 +499,15 @@ function syncControls() {
   for (const { range, number } of tuneInputs.values()) { range.disabled = false; number.disabled = false; }
   autoToggle.checked = !!s.auto;
   fixedMapToggle.checked = !!s.fixedMap;
-  if (state.phase === "idle") { startBtn.textContent = "开始"; startBtn.disabled = false; }
+  if (state.phase === "idle") { startBtn.textContent = "开始（空格）"; startBtn.disabled = false; }
   else if (state.phase === "playing") { startBtn.textContent = "对局进行中…"; startBtn.disabled = true; }
   else if (state.phase === "intermission") { startBtn.textContent = "下一回合准备中…"; startBtn.disabled = true; }
   else if (state.phase === "waiting") {
     const ended = state.roundLimit > 0 && state.round >= state.roundLimit;
-    startBtn.textContent = ended ? "重新开始" : "开始下一回合";
+    startBtn.textContent = ended ? "重新开始（空格）" : "开始下一回合（空格）";
     startBtn.disabled = false;
-  } else if (state.phase === "finished") { startBtn.textContent = "重新开始"; startBtn.disabled = false; }
-  else { startBtn.textContent = "开始"; startBtn.disabled = false; }
+  } else if (state.phase === "finished") { startBtn.textContent = "重新开始（空格）"; startBtn.disabled = false; }
+  else { startBtn.textContent = "开始（空格）"; startBtn.disabled = false; }
   endBtn.disabled = state.phase !== "playing";
   mapSeedLabel.textContent = seedLabel(state.mapSeed);
   mapModeLabel.textContent = s.fixedMap ? "固定" : (Number(state.mapSeed) === 0 ? "默认" : "随机");
@@ -429,6 +520,15 @@ startBtn.addEventListener("click", async () => {
   startBtn.disabled = true;
   await postJson("/api/control", { action: "start" });
   if (state) syncControls();
+});
+window.addEventListener("keydown", (event) => {
+  if (event.code !== "Space" && event.key !== " ") return;
+  const el = event.target;
+  const tag = el && el.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || tag === "SUMMARY" || (el && el.isContentEditable)) return;
+  if (replayMode || applying || posting || startBtn.disabled) return;
+  event.preventDefault();
+  startBtn.click();
 });
 endBtn.addEventListener("click", async () => {
   if (endBtn.disabled) return;
@@ -485,6 +585,19 @@ function ingest(s) {
   const now = performance.now();
   const prev = state;
   state = s;
+  if (lineup && !sameModules(lineup.selected, s.bots)) {
+    lineup.selected = s.bots;
+    draft = [...s.bots];
+    renderLineup();
+    scheduleHistoryRefresh();
+  }
+  if (s.phase === "idle" && prev?.phase !== "idle") {
+    tankVis.clear();
+    banner = lastMatchEnd = lastRoundEnd = null;
+    fx.length = 0;
+    flightPaths.clear();
+    bankHits = [];
+  }
   if (s.arena && (s.arena.width !== W || s.arena.height !== H)) {
     W = s.arena.width;
     H = s.arena.height;
@@ -1084,6 +1197,7 @@ function connect() {
 }
 window.addEventListener("beforeunload", () => { selfIdle = true; });
 connect();
+loadLineup();
 loadHistory();
 updateOverlay();
 updateStatus();

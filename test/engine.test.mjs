@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GameEngine, RULES, WALLS, sanitizeCommand, normAngle, makeRules, tuningValues, TUNING } from "../engine.mjs";
-import { generateMap, distPointSegment } from "../maps.mjs";
+import { generateMap, distPointSegment, SPAWN_SLOTS } from "../maps.mjs";
 
 const DT = 1 / RULES.tickRate;
 const idle = { throttle: 0, turn: 0, turret: 0, fire: false };
@@ -57,7 +57,7 @@ test("射速对所有坦克一致，只由宿主冷却决定", () => {
 
 test("命中、伤害、击杀与计分走宿主规则", () => {
   // 用 20 伤害（5 发击毁）验证逐步扣血；默认一击必杀见下一个测试
-  const e = new GameEngine({ bots: makeBots(3), rules: makeRules({ damage: 20 }) }); // 出生点：左上、右上、下中
+  const e = new GameEngine({ bots: makeBots(3), rules: makeRules({ damage: 20 }) });
   // 使用场地上沿的无遮挡射线，独立于风车布局。
   const hpLog = [];
   Object.assign(e.tanks[1], {x:400,y:40,angle:0});
@@ -504,3 +504,40 @@ test("四人出生位随机换角：每回合用满四角且模型位置不固�
     assert.equal(e.stats[t.id].roundsLost, 0);
   }
 });
+
+for (let count = 2; count <= 8; count++) {
+  test(`${count} 人出生位：合法组合、无重复、随机换位、预览与同种子复现`, () => {
+    const combinations = new Set();
+    const visits = Array.from({ length: count }, () => new Set());
+    const positions = (tanks) => tanks.map(({ x, y }) => SPAWN_SLOTS.findIndex((s) => s.x === x && s.y === y));
+    for (let seed = 0; seed < 128; seed++) {
+      const opts = { bots: makeBots(count), mapSeed: seed, autoStart: false };
+      const e = new GameEngine(opts);
+      const preview = positions(e.tanks);
+      const copy = new GameEngine(opts);
+      for (let round = 1; round <= 2; round++) {
+        for (const game of [e, copy]) {
+          if (round > 1) {
+            game.endRound("manual");
+            while (game.phase === "intermission") game.step(DT, []);
+          }
+          assert.ok(game.startRound());
+        }
+        const slots = positions(e.events[0].spawns);
+        assert.deepEqual(slots, positions(copy.tanks));
+        if (round === 1) assert.deepEqual(slots, preview);
+        assert.equal(new Set(slots).size, count);
+        assert.ok(!slots.includes(-1));
+        slots.forEach((slot, i) => visits[i].add(slot));
+        const corners = slots.filter((s) => s % 2 === 0);
+        const edges = slots.filter((s) => s % 2 === 1);
+        assert.equal(corners.length, Math.min(count, 4));
+        if (count === 2) assert.equal(Math.abs(corners[0] - corners[1]), 4);
+        if (count === 6) assert.equal(Math.abs(edges[0] - edges[1]), 4);
+        combinations.add(slots.sort().join());
+      }
+    }
+    assert.equal(combinations.size, { 2:2, 3:4, 4:1, 5:4, 6:2, 7:4, 8:1 }[count]);
+    for (const seen of visits) assert.equal(seen.size, count <= 4 ? 4 : 8);
+  });
+}
