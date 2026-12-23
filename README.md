@@ -4,6 +4,12 @@
 
 ![观战页截图](docs/screenshot.png)
 
+**GitLab 仓库（私有）**：<https://gitlab.com/xx20260221/ai-tank-arena>
+
+```bash
+git clone git@gitlab.com:xx20260221/ai-tank-arena.git
+```
+
 ## 特性
 
 - **确定性 60Hz 引擎**：1100×700（11×7）场地、胶囊墙（圆头线段）、坦克移动/转向/独立炮塔、子弹反弹、碰撞、血量、回合与计分，全部在 `engine.mjs` 里以固定步长计算。
