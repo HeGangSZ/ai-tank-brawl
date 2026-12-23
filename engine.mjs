@@ -435,10 +435,10 @@ export class GameEngine {
         if (hitEdge) {
           if (b.bouncesLeft > 0) {
             b.bouncesLeft -= 1;
-            this.events.push({ type: "bounce", x: b.x, y: b.y, ownerId: b.owner, angle: Math.atan2(b.vy, b.vx) });
+            this.events.push({ type: "bounce", x: b.x, y: b.y, ownerId: b.owner, bulletId: b.id, angle: Math.atan2(b.vy, b.vx) });
             continue;
           }
-          this.events.push({ type: "wallHit", x: b.x, y: b.y, ownerId: b.owner });
+          this.events.push({ type: "wallHit", x: b.x, y: b.y, ownerId: b.owner, bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft });
           dead = true;
           break;
         }
@@ -470,10 +470,10 @@ export class GameEngine {
             b.vx -= 2 * dot * hitWall.nx;
             b.vy -= 2 * dot * hitWall.ny;
             b.bouncesLeft -= 1;
-            this.events.push({ type: "bounce", x: b.x, y: b.y, ownerId: b.owner, angle: Math.atan2(b.vy, b.vx) });
+            this.events.push({ type: "bounce", x: b.x, y: b.y, ownerId: b.owner, bulletId: b.id, angle: Math.atan2(b.vy, b.vx) });
             continue;
           }
-          this.events.push({ type: "wallHit", x: b.x, y: b.y, ownerId: b.owner });
+          this.events.push({ type: "wallHit", x: b.x, y: b.y, ownerId: b.owner, bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft });
           dead = true;
           break;
         }
@@ -491,7 +491,7 @@ export class GameEngine {
             this.tanks[b.ownerIndex].roundHits += 1;
             shooter.score += R.score.hit;
           }
-          this.events.push({ type: "hit", x: b.x, y: b.y, targetId: t.id, shooterId: b.owner, damage: dmg, hp: t.hp });
+          this.events.push({ type: "hit", x: b.x, y: b.y, targetId: t.id, shooterId: b.owner, bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft, damage: dmg, hp: t.hp });
           if (t.hp <= 0) {
             t.alive = false;
             this.stats[t.id].deaths += 1;
@@ -499,7 +499,7 @@ export class GameEngine {
               shooter.kills += 1;
               shooter.score += R.score.kill;
             }
-            this.events.push({ type: "kill", x: t.x, y: t.y, targetId: t.id, shooterId: b.owner, color: t.color });
+            this.events.push({ type: "kill", x: t.x, y: t.y, targetId: t.id, shooterId: b.owner, bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft, color: t.color });
           }
           dead = true;
           break;
