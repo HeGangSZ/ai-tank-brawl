@@ -1,13 +1,13 @@
 {
   "bots": [
     {
-      "module": "./bots/versions/deepseek-v54.mjs",
-      "name": "DeepSeek · v54",
+      "module": "./bots/versions/deepseek-v55.mjs",
+      "name": "DeepSeek · v55",
       "color": "#3b82f6"
     },
     {
-      "module": "./bots/versions/codex-v38.mjs",
-      "name": "Codex · v38",
+      "module": "./bots/versions/codex-v40.mjs",
+      "name": "Codex · v40",
       "color": "#e11d48"
     },
     {

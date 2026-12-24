@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-23T16:37:45.630Z",
+  "updatedAt": "2026-12-24T06:45:00.000Z",
   "rule": "champion = 每模型最新且最强的版本；auto = 两模型冠军 + 随机 2 个旧版本",
   "models": {
     "DeepSeek": {
-      "champion": "deepseek-v54.mjs"
+      "champion": "deepseek-v55.mjs"
     },
     "Codex": {
-      "champion": "codex-v38.mjs"
+      "champion": "codex-v40.mjs"
     }
   },
   "files": {
@@ -430,6 +430,27 @@
       "rating": 59.5295,
       "file": "bots/versions/deepseek-v54.mjs",
       "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "codex-v39.mjs": {
+      "model": "Codex",
+      "version": 39,
+      "rating": 62.5,
+      "file": "bots/versions/codex-v39.mjs",
+      "note": "第四轮默认 30+15 秒，对 v38 双向 80 图 160 局，胜/平/负 93/14/53，平局半分的百分制得分率，见 docs/iterations/codex-round4.md"
+    },
+    "codex-v40.mjs": {
+      "model": "Codex",
+      "version": 40,
+      "rating": 62.1875,
+      "file": "bots/versions/codex-v40.mjs",
+      "note": "第四轮默认 30+15 秒，对 v39 双向 80 图 160 局，胜/平/负 72/55/33，平局半分的百分制得分率，见 docs/iterations/codex-round4.md"
+    },
+    "deepseek-v55.mjs": {
+      "model": "DeepSeek",
+      "version": 55,
+      "rating": 63.5,
+      "file": "bots/versions/deepseek-v55.mjs",
+      "note": "第四轮默认 30+15 秒，对 v54 双向 50 图 200 局，胜/平/负 121/12/67，平局半分的百分制得分率；固定 FFA 基准不回退，见 docs/iterations/deepseek-round4.md"
     }
   }
 }

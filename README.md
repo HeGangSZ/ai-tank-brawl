@@ -52,7 +52,7 @@ node server.mjs
 
 ## 怎么加一辆自己的 AI 坦克
 
-现有 **72 个可选条目**：6 个现役 + 66 个归档版本（DeepSeek v14–v54 共 41 个、Codex v14–v38 共 25 个）。当前最强仍是 **Codex · v38**；DeepSeek 用满 20 个新版本上限做到 **DeepSeek · v54**，但独立验证仍未打过 v38（[DeepSeek 第三轮记录](docs/iterations/deepseek-round3.md)）。可以先搜 `mini`，让猎手、狙击、包抄、游走打一场，再带自己的坦克来挑战。
+现有 **75 个可选条目**，包括 6 个现役和 69 个归档版本（DeepSeek v14–v55 共 42 个、Codex v14–v40 共 27 个）。**Codex · v40** 在[第四轮对照](docs/iterations/codex-round4.md)中表现最强，DeepSeek 冠军为 [**DeepSeek · v55**](docs/iterations/deepseek-round4.md)（v56 候选最高 57.5% 未过 60% 门禁，未归档）。可以先搜 `mini`，让猎手、狙击、包抄、游走打一场，再带自己的坦克来挑战。
 
 1. 复制[可直接出战的模板](bots/_template.mjs)，改掉 `meta.name` 和颜色。
 

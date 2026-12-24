@@ -1,10 +1,10 @@
 import { clamp, diff, dist, leadAngle, hasLOS, turretWorld, rayDist, wallAvoid, norm, nearestOnSegment, segmentDistance } from "./lib/kit.mjs";
 
 export const meta = {
-  name: "DeepSeek · v54",
+  name: "DeepSeek · v55",
   color: "#3b82f6",
   author: "DeepSeek",
-  description: "在 v53 基础上：混战接近/驻车阈值 180→181，微调多敌交战时机；门禁原始分 59.5295（v53 59.1788）。",
+  description: "在 v54 基础上：敌方下一发按真实炮口方向预判（幽灵弹道）；闪避触发裕量 6→16、0.12s 闪避动作惯性；避墙视野 95/105→160px。门禁 v55 vs v54 200 局 121/12/67，得分率 63.5%。",
 };
 
 export function init() {
@@ -189,8 +189,10 @@ function ghostPaths(obs, me, bulletSpeed, horizon, mem) {
     if (d > 700) continue;
     const last = mem.lastShotAt?.[e.id];
     if (last != null && obs.time < last + cooldown - 0.04) continue;
-    const aim = leadAngle(e, me, bulletSpeed);
-    if (Math.abs(diff(e.turretWorld, aim)) > 0.34) continue;
+    const toMe = Math.atan2(me.y - e.y, me.x - e.x);
+    const lead = leadAngle(e, me, bulletSpeed);
+    const aim = e.turretWorld;
+    if (Math.min(Math.abs(diff(aim, toMe)), Math.abs(diff(aim, lead))) > 0.5) continue;
     if (!hasLOS(obs.walls, e.x, e.y, me.x, me.y, 4)) continue;
     const mx = e.x + Math.cos(aim) * ((e.radius ?? 16) + 6);
     const my = e.y + Math.sin(aim) * ((e.radius ?? 16) + 6);
@@ -342,9 +344,9 @@ export function think(obs, mem) {
     let picked = null;
     for (const off of [0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2, 1.5, -1.5, 1.8, -1.8, 2.2, -2.2]) {
       const h = norm(toTarget + off);
-      if (rayDist(obs.walls, obs.arena, me.x, me.y, h, 105) >= 60) { picked = h; break; }
+      if (rayDist(obs.walls, obs.arena, me.x, me.y, h, 160) >= 95) { picked = h; break; }
     }
-    heading = picked ?? wallAvoid(obs.walls, obs.arena, me, toTarget, 105).heading;
+    heading = picked ?? wallAvoid(obs.walls, obs.arena, me, toTarget, 160).heading;
   } else {
     if (d < backoff) heading = toTarget + Math.PI + mem.flip * 0.5;
     else if (d > closeMax) heading = toTarget + mem.flip * 0.45;
@@ -356,7 +358,7 @@ export function think(obs, mem) {
     if (los) mem.flip = rngNext(mem) < 0.5 ? 1 : -1;
     else mem.flip = -mem.flip;
   }
-  heading = wallAvoid(obs.walls, obs.arena, me, heading, 95).heading;
+  heading = wallAvoid(obs.walls, obs.arena, me, heading, 160).heading;
   let turn = clamp(diff(me.angle, heading) * K_TURN / turnMax);
 
   // 来袭子弹（含反弹）：用真实车体动力学 rollout 在 0.9~1.3s 内挑选净空最大的动作
@@ -369,14 +371,15 @@ export function think(obs, mem) {
   let threat = false;
   if (allPaths.length) {
     const navRes = rolloutMove(me, turn, throttle, obs, rollHorizon, allPaths, br, turnMax);
-    if (navRes.hitT < Infinity || navRes.minClear < 6) {
+    if (navRes.hitT < Infinity || navRes.minClear < 16) {
       threat = true;
-      const navTurn = turn, navThrottle = throttle;
+      const fresh = !(mem.evAt != null && obs.time - mem.evAt <= 0.12);
+      const navTurn = fresh ? turn : mem.evT, navThrottle = fresh ? throttle : mem.evTh;
       let bestS = -Infinity, bestT = navTurn, bestTh = navThrottle;
       for (const tc of [-1, -0.6, -0.3, 0, 0.3, 0.6, 1]) {
         for (const th of [1, 0.4, -1, 0]) {
           const r = rolloutMove(me, tc, th, obs, rollHorizon, allPaths, br, turnMax);
-          const navCost = Math.abs(tc - navTurn) * 2 + Math.abs(th - navThrottle) * 1.5;
+          const navCost = Math.abs(tc - navTurn) * 2.6 + Math.abs(th - navThrottle) * 2;
           let s;
           if (r.hitT === Infinity) s = 100 + Math.min(r.minClear, 30) * 2 - r.wall * 1.5 - navCost;
           else s = -1000 + r.hitT * 400 + Math.min(r.minClear, 0) * 5 - r.wall * 1.5 - navCost;
@@ -384,8 +387,10 @@ export function think(obs, mem) {
         }
       }
       turn = clamp(bestT); throttle = clamp(bestTh);
+      mem.evT = bestT; mem.evTh = bestTh; mem.evAt = obs.time;
     }
   }
+  if (!threat) mem.evAt = -1;
 
   if (!threat && (bulletSpeed < 250 || (enemies.length > 1 && (d <= 181 || !los)))) { throttle = 0; turn = 0; }
 

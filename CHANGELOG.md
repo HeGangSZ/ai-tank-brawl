@@ -1,5 +1,16 @@
 # Changelog · AI Tank Brawl
 
+## 2.9.0 — 2026-12-24
+
+- Added Codex v39 and v40. Each cleared a 60% score threshold against its
+  predecessor over 160 mirrored duels with draws worth half a point.
+- Promoted v40 after additional duels against v37 and a four-tank comparison.
+- Added DeepSeek v55 after it scored 63.5% over 200 duels against v54 and
+  improved the fixed four-tank benchmark (26.5% vs 17.5%). DeepSeek v56
+  candidates peaked at 57.5% and stayed below the 60% gate, so v56 was not
+  archived. The default lineup now includes DeepSeek v55 and Codex v40, v34
+  and v28. The selector offers 75 entries. Rules and physics are unchanged.
+
 ## 2.8.0 — 2026-12-24
 
 - Rounds now continue on the same map for up to 15 extra seconds if multiple
