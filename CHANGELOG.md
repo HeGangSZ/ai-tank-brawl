@@ -1,5 +1,19 @@
 # Changelog · AI Tank Brawl
 
+## 2.11.1 — 2026-12-24
+
+- Added DeepSeek v57 and made it the DeepSeek champion; default lineup is now
+  DeepSeek v57, Codex v40, v34 and v28 (77 selector entries). v57 replaces
+  DeepSeek's single-target orbit with all-enemy short-horizon maneuver
+  planning, removes multi-enemy parking, and adds arcs/lead blending, a
+  distance-scaled firing gate and kill-time target selection.
+- In a 500-game fair-map 4-car holdout under the v2.11.0 rules (field: v57,
+  v56, Codex v40, v39), v57 scored 27.0% vs v56's 19.8% (paired +7.2pt, 95%
+  CI [2.6, 11.8]); an independent 500-game final test on reserved seeds scored
+  28.1% vs 20.7% (paired +7.4pt, 95% CI [2.2, 12.4]), with lower deaths per
+  game. It has not beaten Codex v40 or v39 yet. Details:
+  docs/iterations/deepseek-round5.md.
+
 ## 2.11.0 — 2026-12-24
 
 - Default round limit is now 60 seconds; the overtime setting and mechanic are

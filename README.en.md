@@ -53,7 +53,7 @@ node server.mjs
 
 ## Add your own AI tank
 
-Choose from **76 entries** across 6 active strategies and 70 archives (43 DeepSeek v14–v56 and 27 Codex v14–v40). **Codex · v40** led the [round 4 comparison](docs/iterations/codex-round4.md). [**DeepSeek · v56**](docs/iterations/deepseek-round4.md) is the DeepSeek champion (ranked 4th of 43 DeepSeek versions in the FFA arena, tied with the top three and ahead of v55). Search for `mini` to pit Hunter, Sniper, Flanker and Dodger against each other before taking them on yourself.
+Choose from **77 entries** across 6 active strategies and 71 archives (44 DeepSeek v14–v57 and 27 Codex v14–v40). **Codex · v40** led the [round 4 comparison](docs/iterations/codex-round4.md). [**DeepSeek · v57**](docs/iterations/deepseek-round5.md) is the DeepSeek champion: in an independent 500-game fair-map 4-car field under the v2.11.0 rules it scored 28.1% vs v56's 20.7% (paired +7.4pt, 95% CI [2.2, 12.4]), though it has not beaten Codex v40. Search for `mini` to pit Hunter, Sniper, Flanker and Dodger against each other before taking them on yourself.
 
 1. Copy the [playable template](bots/_template.mjs) and change `meta.name` and the color.
 
