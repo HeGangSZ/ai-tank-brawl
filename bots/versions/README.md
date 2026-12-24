@@ -2,11 +2,11 @@
 
 每次自迭代产出的不同版本都保留一份完整可加载源码，便于回看、随机混合对战、或手动挑选阵容：
 
-- `deepseek-v14.mjs` … `deepseek-v55.mjs`（42 个版本；DeepSeek 第一轮 v1–v13 仅有逐轮报告未存源码，v14 起全量备份；v56 多轮候选最高 57.5% 未过 60% 门禁，未归档）
-- `codex-v14.mjs` … `codex-v40.mjs`（27 个版本，合计 69 个历史版本文件，加 6 个现役共 75 个可选条目）
+- `deepseek-v14.mjs` … `deepseek-v56.mjs`（43 个版本；DeepSeek 第一轮 v1–v13 仅有逐轮报告未存源码，v14 起全量备份；v56 未过 60% 单挑门禁，但在 43 版 DeepSeek FFA 联赛中排第 4、与前三同档，按用户要求纳入并成为冠军）
+- `codex-v14.mjs` … `codex-v40.mjs`（27 个版本，合计 70 个历史版本文件，加 6 个现役共 76 个可选条目）
 - 每个文件：`import ... from "../lib/kit.mjs"`、`meta.name = "<模型> · v<版本>"`、原颜色/作者；可直接作为 `--match` 的 `bots[].module` 加载，也可用 `node lineup.mjs --manual` 选择。
 - `ratings.json`：版本评分/冠军清单（schema 1）：
-  - `models.<模型>.champion` = 该模型当前最强/最新版本文件（DeepSeek: deepseek-v55.mjs；Codex: codex-v40.mjs）
+  - `models.<模型>.champion` = 该模型当前最强/最新版本文件（DeepSeek: deepseek-v56.mjs；Codex: codex-v40.mjs）
   - `files.<file>` = `{ model, version, rating, file }`（用于 UI/CLI 显示与自动选阵参考）
 - 归档文件不参与 `node validate.mjs --all`（`--all` 只扫 `bots/*.mjs`），但都能被 `validate.mjs <文件>` 单独校验。
 
@@ -14,6 +14,6 @@
 
 Codex v35–v38 的 rating 来自 900×900 第三轮每版 73 局强敌混合评测，不能与旧地图的历史分直接排名。当轮冠军 v38 的独立验证见[第三轮记录](../../docs/iterations/codex-round3.md)。
 
-[DeepSeek 第四轮](../../docs/iterations/deepseek-round4.md)的 v55 对 v54 双向 50 图 200 局得分率 63.5%，固定 4 车 FFA 基准相对 v54 不回退（26.5% vs 17.5%）；v56 多轮候选最高 57.5%，未过 60% 门禁，未归档。
+[DeepSeek 第四轮](../../docs/iterations/deepseek-round4.md)的 v55 对 v54 双向 50 图 200 局得分率 63.5%，固定 4 车 FFA 基准相对 v54 不回退（26.5% vs 17.5%）。v56 对 v55 200 局得分率 57.5%（未过旧 60% 门禁），但按用户要求与 v14–v55 共 43 版打 4 车 FFA 联赛（1075 局、每版 100 局），v56 以 37 胜 35 平 28 负、得分率 54.5% 排第 4（与前三只差 2 胜，高于 v55 第 8），已归档并成为 DeepSeek 冠军。rating 57.5 是对 v55 单挑得分率，不能与旧门禁分直接比较。
 
 DeepSeek v35–v54 的 rating 来自 900×900 第三轮固定 252 局门禁（12 图×3 规则×3 强敌双向单挑 216 局 + 同图 4 车混战 36 局），得分按 bench 口径 `100×(0.6×胜率 + 0.2×存活率 + 0.2×伤害占比)`、平局按半胜计；v48 起登记门禁原始分（严格比较用原始分），与旧地图历史分不可直接排名。DeepSeek v54 在未参与调参的新 16 图独立验证：1v1 双向 96 局胜率 40.6%、评分 43.3（Codex v38 为 59.4% / 63.4%）；4 车混战评分 44.9 第 2（Codex v38 46.2），仍未击败 Codex v38，详见[第三轮记录](../../docs/iterations/deepseek-round3.md)。

@@ -219,6 +219,8 @@ details[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
 :checked + .toggle-track { background: var(--gold); }
 :checked + .toggle-track .toggle-thumb { transform: translateX(18px); background: var(--thumb-checked-bg); }
 .map-line { font-size: 13px; margin-bottom: 6px; }
+#seedForm { display: flex; align-items: center; gap: 6px; font-size: 13px; margin-bottom: 8px; }
+#fixedSeed { flex: 1; width: 8ch; padding: 7px; font: 13px Menlo, monospace; text-transform: uppercase; }
 .map-line b { margin-left: 6px; font: 13px Menlo, monospace; }
 .settings { border-top: 1px solid var(--line); }
 .hint, #lineupNote, .statusbar { font-size: 12px; }

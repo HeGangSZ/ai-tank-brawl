@@ -1,24 +1,43 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { generateMap } from "../maps.mjs";
 import http from "node:http";
 import { EventEmitter, once } from "node:events";
 import { PassThrough } from "node:stream";
 
 // 只替换 listen，不绑定端口。实际路由、请求体解析、引擎及策略子进程照常运行。
 test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "tank-map-"));
+  const file = join(dir, "settings.json");
+  const previous = process.env.TANK_MAP_SETTINGS;
+  process.env.TANK_MAP_SETTINGS = file;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.TANK_MAP_SETTINGS;
+    else process.env.TANK_MAP_SETTINGS = previous;
+    await rm(dir, { recursive:true, force:true });
+  });
   let server;
-  const listen = http.Server.prototype.listen;
-  http.Server.prototype.listen = function (port, host, ready) {
-    server = this;
-    this.address = () => ({port:0});
-    ready();
-    return this;
-  };
-  try {
-    await import("../server.mjs");
-  } finally {
-    http.Server.prototype.listen = listen;
+  async function boot(restart = false) {
+    const listen = http.Server.prototype.listen;
+    http.Server.prototype.listen = function (port, host, ready) {
+      server = this;
+      this.address = () => ({port:0});
+      ready();
+      return this;
+    };
+    const argv = process.argv;
+    try {
+      if (restart) process.argv = [...argv.slice(0, 2), "--rounds", "1"];
+      await import(restart ? "../server.mjs?restart" : "../server.mjs");
+    } finally {
+      process.argv = argv;
+      http.Server.prototype.listen = listen;
+    }
   }
+  await boot();
   t.after(() => server.close());
   function open(url, method = "POST", remoteAddress = "127.0.0.1") {
     const req = Object.assign(new PassThrough(), {url,method,headers:{},socket:{remoteAddress}});
@@ -38,6 +57,17 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   }
   const state = async () => (await send("/api/state",{},"GET")).body;
   const settings = body => send("/api/settings",body);
+  assert.equal((await state()).fairMap, false);
+  assert.equal((await settings({fairMap:1})).status, 400);
+  assert.equal((await settings({fairMap:true, mapSeed:12})).status, 400);
+  assert.equal((await settings({fairMap:true, fixedMap:true, mapSeed:-1})).status, 400);
+  assert.equal((await state()).settings.fairMap, false);
+  const preview = (await settings({fairMap:true, fixedMap:true, mapSeed:42})).body;
+  assert.equal(preview.current.fairMap, true);
+  assert.deepEqual((await state()).walls, generateMap(42, {fairMap:true}).walls);
+  assert.deepEqual(JSON.parse(await readFile(file)), {fairMap:true, fixedSeed:42});
+  await settings({fairMap:false, mapSeed:0});
+  assert.deepEqual((await state()).walls, generateMap(0).walls);
   const spec = {module:"bots/hunter.mjs"};
   assert.equal((await send("/api/state",{})).status,405);
   assert.equal((await send("/api/validate",spec,"POST","192.0.2.1")).status,403);
@@ -114,8 +144,13 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
     assert.equal(interval.pausedFrom, "intermission");
     await sleep(1100);
     assert.deepEqual(await state(), interval);
+    const pending = (await settings({fairMap:true})).body;
+    assert.equal(pending.settings.fairMap, true);
+    assert.equal(pending.current.fairMap, false);
+    assert.deepEqual((await state()).walls, interval.walls);
     assert.equal((await control("resume")).phase, "intermission");
     assert.equal((await until(s => s.phase === "playing", 3000)).round, frozen.round + 1);
+    assert.deepEqual((await state()).walls, generateMap(0, {fairMap:true}).walls);
     await control("end");
     await control("pause");
     await settings({auto:false, resetRules:true});
@@ -162,10 +197,54 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   assert.equal(next.phase, "idle");
   assert.equal(next.round, 0);
   assert.equal(next.settings.auto, true);
+  assert.equal(next.fairMap, true);
   assert.equal(next.settings.fixedMap, true);
   assert.equal(next.settings.pendingRules.speed, 230);
   assert.ok(next.tanks.every((t) => !t.score && !t.roundWins && !t.roundsLost && !t.roundsDrawn));
   assert.deepEqual(await state(), next);
   assert.deepEqual((await lineup()).selected, next.bots.map(({ module, name, color }) => ({ module, name, color })));
   assert.equal((await send("/api/control", { action:"start" })).body.started, true);
+
+  for (let count = 2; count <= 8; count++) {
+    const modules = pool.slice(0, count).reverse();
+    const result = await send("/api/lineup", {modules});
+    assert.equal(result.status, 200);
+    await settings({auto:false, fixedMap:false});
+    await send("/api/control", {action:"start"});
+    const round = await state();
+    assert.equal(round.tanks.length, count);
+    assert.ok(round.mapSeed);
+    assert.deepEqual(round.walls, generateMap(round.mapSeed, {fairMap:true}).walls);
+    await settings({fixedMap:true});
+    await send("/api/control", {action:"end"});
+    await send("/api/control", {action:"start"});
+    assert.deepEqual((await state()).walls, round.walls);
+  }
+  await settings({fairMap:false});
+  await send("/api/control", {action:"end"});
+  await send("/api/control", {action:"start"});
+  const ordinary = await state();
+  assert.equal(ordinary.fairMap, false);
+  assert.deepEqual(ordinary.walls, generateMap(ordinary.mapSeed).walls);
+
+  await t.test("重新加载服务恢复锁定的公平图，比赛重开应用待选地图号", async () => {
+    await settings({fairMap:true, fixedMap:true, mapSeed:0xffffffff});
+    server.close();
+    await boot(true);
+    const restored = await state();
+    assert.equal(restored.settings.fixedMap, true);
+    assert.equal(restored.fairMap, true);
+    assert.equal(restored.mapSeed, 0xffffffff);
+    assert.deepEqual(restored.walls, generateMap(0xffffffff, {fairMap:true}).walls);
+    const control = action => send("/api/control", {action});
+    await control("start");
+    await control("pause");
+    await settings({mapSeed:123});
+    assert.deepEqual((await state()).walls, restored.walls);
+    await control("resume");
+    await control("end");
+    assert.equal((await state()).phase, "finished");
+    await control("start");
+    assert.deepEqual((await state()).walls, generateMap(123, {fairMap:true}).walls);
+  });
 });

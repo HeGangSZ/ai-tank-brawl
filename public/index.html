@@ -76,10 +76,21 @@
             <span class="toggle-track"><span class="toggle-thumb"></span></span>
             固定地图
           </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="fairMapToggle" aria-describedby="fairMapHint" disabled>
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            公平模式
+          </label>
+          <div class="hint" id="fairMapHint">四边旋转、镜像对称，开局全员互相可见</div>
           <div class="map-line">
             <span>地图 <b id="mapSeedLabel">#000000</b></span>
             <span class="badge" id="mapModeLabel">默认</span>
           </div>
+          <form id="seedForm" hidden>
+            <label for="fixedSeed">固定地图号 #</label>
+            <input id="fixedSeed" required maxlength="8" pattern="[0-9A-Fa-f]{1,8}" title="输入 1 至 8 位十六进制地图号">
+            <button class="ghost-btn" type="submit">应用</button>
+          </form>
           <div class="hint" id="applyHint" role="status"></div>
           <details class="settings">
             <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h4m6 0h10M2 17h10m6 0h4"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>坦克参数</summary>

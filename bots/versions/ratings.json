@@ -4,7 +4,7 @@
   "rule": "champion = 每模型最新且最强的版本；auto = 两模型冠军 + 随机 2 个旧版本",
   "models": {
     "DeepSeek": {
-      "champion": "deepseek-v55.mjs"
+      "champion": "deepseek-v56.mjs"
     },
     "Codex": {
       "champion": "codex-v40.mjs"
@@ -451,6 +451,13 @@
       "rating": 63.5,
       "file": "bots/versions/deepseek-v55.mjs",
       "note": "第四轮默认 30+15 秒，对 v54 双向 50 图 200 局，胜/平/负 121/12/67，平局半分的百分制得分率；固定 FFA 基准不回退，见 docs/iterations/deepseek-round4.md"
+    },
+    "deepseek-v56.mjs": {
+      "model": "DeepSeek",
+      "version": 56,
+      "rating": 57.5,
+      "file": "bots/versions/deepseek-v56.mjs",
+      "note": "第四轮对 v55 双向 50 图 200 局，胜/平/负 110/10/80，得分率 57.5%（未过旧 60% 门禁）；43 版 DeepSeek FFA 联赛 100 局 37/35/28，得分率 54.5% 排名第 4（与前三同档、高于 v55 第8），按用户要求竞技纳入，见 docs/iterations/deepseek-round4.md"
     }
   }
 }

@@ -46,10 +46,10 @@ test("控制面板忽略普通 tick，响应暂停、地图、待生效和已生
   next.tick = 2;
   assert.equal(sameControls(null, next), false);
   assert.equal(sameControls(prev, next), true);
-  for (const patch of [{ phase: "paused" }, { round: 2 }, { mapSeed: 1 }, { rules: { bullet: { speed: 500 } } }]) {
+  for (const patch of [{ phase: "paused" }, { round: 2 }, { mapSeed: 1 }, { fairMap: true }, { rules: { bullet: { speed: 500 } } }]) {
     assert.equal(sameControls(prev, { ...next, ...patch }), false);
   }
-  for (const patch of [{ auto: false }, { fixedMap: true }, { pendingRules: { bulletSpeed: 500 } }]) {
+  for (const patch of [{ auto: false }, { fixedMap: true }, { fairMap: true }, { fixedSeed: 42 }, { pendingRules: { bulletSpeed: 500 } }]) {
     assert.equal(sameControls(prev, { ...next, settings: { ...next.settings, ...patch } }), false);
   }
 });

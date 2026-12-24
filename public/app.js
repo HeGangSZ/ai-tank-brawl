@@ -16,6 +16,9 @@ const startBtn = document.getElementById("startBtn");
 const endBtn = document.getElementById("endBtn");
 const autoToggle = document.getElementById("autoToggle");
 const fixedMapToggle = document.getElementById("fixedMapToggle");
+const fairMapToggle = document.getElementById("fairMapToggle");
+const seedForm = document.getElementById("seedForm");
+const fixedSeed = document.getElementById("fixedSeed");
 const mapSeedLabel = document.getElementById("mapSeedLabel");
 const mapModeLabel = document.getElementById("mapModeLabel");
 const applyHint = document.getElementById("applyHint");
@@ -308,9 +311,9 @@ function renderHeader(prev) {
   if (tm !== lastTimerText) { timerEl.textContent = tm; lastTimerText = tm; }
   const rl = state.phase === "idle" ? "待开始"
     : (replayMode ? "历史回放 · " : state.phase === "paused" ? "已暂停 · " : "") + `第 ${state.round} 回合`;
-  if (replayMode && (!prev || prev.mapSeed !== state.mapSeed)) {
+  if (replayMode && (!prev || prev.phase !== "replay" || prev.mapSeed !== state.mapSeed || prev.fairMap !== state.fairMap)) {
     mapSeedLabel.textContent = seedLabel(state.mapSeed);
-    mapModeLabel.textContent = "回放";
+    mapModeLabel.textContent = state.fairMap ? "公平 · 回放" : "回放";
   }
   if (rl !== lastRoundText) { roundLabelEl.textContent = rl; lastRoundText = rl; }
   renderScoreboard(prev);
@@ -427,6 +430,12 @@ function syncTunables() {
     if (changed) pendingDiff = true;
   }
   if (hintErrorTimer) return;
+  if (settings.fairMap !== state.fairMap || (settings.fixedMap && settings.fixedSeed !== state.mapSeed)) {
+    applyHint.textContent = "下一回合切换为" + (settings.fairMap ? "公平" : "普通") +
+      (settings.fixedMap ? "地图 " + seedLabel(settings.fixedSeed) : "随机地图");
+    applyHint.classList.add("warn");
+    return;
+  }
   if (state.phase === "idle") {
     applyHint.textContent = "点击「开始」按当前参数开局；修改立即生效";
     applyHint.classList.remove("warn");
@@ -553,12 +562,19 @@ function syncControls() {
     endBtn.disabled = true;
     autoToggle.disabled = true;
     fixedMapToggle.disabled = true;
+    fairMapToggle.disabled = true;
+    if (replayMode) fairMapToggle.checked = !!state.fairMap;
+    seedForm.hidden = true;
     resetRulesBtn.disabled = true;
     for (const { range, number } of tuneInputs.values()) { range.disabled = true; number.disabled = true; }
     return;
   }
   autoToggle.disabled = false;
   fixedMapToggle.disabled = false;
+  fairMapToggle.disabled = false;
+  fairMapToggle.checked = !!s.fairMap;
+  seedForm.hidden = !s.fixedMap;
+  if (document.activeElement !== fixedSeed) fixedSeed.value = seedLabel(s.fixedSeed ?? state.mapSeed).slice(1);
   for (const { range, number } of tuneInputs.values()) { range.disabled = false; number.disabled = false; }
   autoToggle.checked = !!s.auto;
   fixedMapToggle.checked = !!s.fixedMap;
@@ -570,7 +586,8 @@ function syncControls() {
   startBtn.disabled = false;
   endBtn.disabled = state.phase !== "playing";
   mapSeedLabel.textContent = seedLabel(state.mapSeed);
-  mapModeLabel.textContent = s.fixedMap ? "固定" : (Number(state.mapSeed) === 0 ? "默认" : "随机");
+  const mode = s.fixedMap ? "固定" : state.mapSeed ? "随机" : state.fairMap ? "预览" : "默认";
+  mapModeLabel.textContent = (state.fairMap ? "公平 · " : "") + mode;
   resetRulesBtn.disabled = false;
   syncTunables();
 }
@@ -603,6 +620,15 @@ autoToggle.addEventListener("change", () => {
 });
 fixedMapToggle.addEventListener("change", () => {
   postJson("/api/settings", { fixedMap: fixedMapToggle.checked });
+});
+fairMapToggle.addEventListener("change", () => {
+  postJson("/api/settings", { fairMap: fairMapToggle.checked });
+});
+seedForm.addEventListener("submit", event => {
+  event.preventDefault();
+  if (replayMode || applying || seedForm.hidden) return;
+  fixedSeed.blur();
+  postJson("/api/settings", { fixedMap: true, mapSeed: parseInt(fixedSeed.value, 16) });
 });
 resetRulesBtn.addEventListener("click", () => {
   postJson("/api/settings", { resetRules: true });
@@ -1284,7 +1310,7 @@ function makeReplayState(frameData) {
     overtime: replayOvertime(rec, frameData.t, replay.startTick),
     timeLimit: rec.timeLimit || rec.rules.round.timeLimit,
     arena: { width: rec.rules.width, height: rec.rules.height },
-    walls: rec.walls, rules: rec.rules, mapSeed: rec.mapSeed,
+    walls: rec.walls, rules: rec.rules, mapSeed: rec.mapSeed, fairMap: !!rec.fairMap,
     tanks, bullets,
     scores: Object.fromEntries(tanks.map((t) => [t.id, t.score])),
     lastRoundEnd: null, events: [], bots: [],

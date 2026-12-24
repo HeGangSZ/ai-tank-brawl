@@ -39,6 +39,7 @@ node server.mjs
 ## Why you'll like it
 
 - **Call the winner.** Four tanks start in shuffled corners of a 900×900 square. Duels start in opposite corners, and larger brawls bring in tanks from the edges. Lock the map with 固定地图 for a rematch on the same terrain.
+- **Fair maps.** Turn on 公平模式 below 固定地图 (off by default). Walls match under quarter turns and reflections. All 2–8 tanks can see each other at spawn, with the usual spawn rotation. Each round draws a new fair map. To repeat one, enable 固定地图, enter its hexadecimal number and click 应用. Idle previews update immediately. Changes during play or pause apply next round. The server remembers fair mode and its locked map number across restarts.
 - **Watch the orange shells.** Black shots turn orange after a bounce. By default a shell can bounce three times, travel 1,600 pixels and knock out a full-health tank in one hit. Even a solid wall can leave you exposed.
  - **Hits you can see, health bars that stay out of the way.** Every hit flashes an impact ring, hit marker and damage number at the contact point; kills add an explosion, smoke and a light shake. One-shot games draw no health bars; bars appear under tanks only when shell damage is set below tank HP.
 - **The last tank standing wins.** If several tanks survive 30 seconds, play continues for up to 15 more seconds on the same map. HP, shells in flight and cooldowns carry over. Multiple survivors at 45 seconds or at a manual stop mean a draw. A total wipeout is also a draw.
@@ -52,7 +53,7 @@ node server.mjs
 
 ## Add your own AI tank
 
-Choose from **75 entries** across 6 active strategies and 69 archives (42 DeepSeek v14–v55 and 27 Codex v14–v40). **Codex · v40** led the [round 4 comparison](docs/iterations/codex-round4.md). [**DeepSeek · v55**](docs/iterations/deepseek-round4.md) is the DeepSeek champion (v56 candidates peaked at 57.5% and missed the 60% gate, so v56 was not archived). Search for `mini` to pit Hunter, Sniper, Flanker and Dodger against each other before taking them on yourself.
+Choose from **76 entries** across 6 active strategies and 70 archives (43 DeepSeek v14–v56 and 27 Codex v14–v40). **Codex · v40** led the [round 4 comparison](docs/iterations/codex-round4.md). [**DeepSeek · v56**](docs/iterations/deepseek-round4.md) is the DeepSeek champion (ranked 4th of 43 DeepSeek versions in the FFA arena, tied with the top three and ahead of v55). Search for `mini` to pit Hunter, Sniper, Flanker and Dodger against each other before taking them on yourself.
 
 1. Copy the [playable template](bots/_template.mjs) and change `meta.name` and the color.
 

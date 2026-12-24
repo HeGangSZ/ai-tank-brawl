@@ -65,9 +65,10 @@ export class MatchLogger {
   }
 
   // 新回合开始时调用（engine.events 里应有 roundStart）
-  beginRound(engine) {
+  beginRound(engine, { fairMap = false } = {}) {
     const log = {
       round: engine.round,
+      fairMap,
       mapSeed: engine.mapSeed,
       walls: engine.walls,
       rules: JSON.parse(JSON.stringify(engine.rules)),
@@ -169,6 +170,7 @@ export class MatchLogger {
       startedAt: log.startedAt,
       endedAt: new Date().toISOString(),
       incomplete,
+      fairMap: log.fairMap,
       mapSeed: log.mapSeed,
       walls: log.walls,
       rules: log.rules,

@@ -1,5 +1,18 @@
 # Changelog · AI Tank Brawl
 
+## 2.10.0 — 2026-12-24
+
+- Added optional fair maps with quarter-turn and mirror symmetry. All 2–8
+  tanks have unobstructed sight lines to one another at spawn.
+- Fixed maps now accept a hexadecimal map number. The server remembers fair
+  mode and its locked seed across restarts. Replays retain the original walls.
+- Ordinary map generation, spawn rotation, physics and overtime are unchanged.
+- Added DeepSeek v56 as the DeepSeek champion. It scored 57.5% against
+  v55 over 200 duels but missed the old 60% gate; in a 43-version
+  DeepSeek-only FFA arena (1075 games, 100 appearances per version) it placed
+  4th at 37-35-28, tied with the top three and ahead of v55 (8th). Default
+  lineup is now DeepSeek v56, Codex v40, v34 and v28; 76 selector entries.
+
 ## 2.9.0 — 2026-12-24
 
 - Added Codex v39 and v40. Each cleared a 60% score threshold against its

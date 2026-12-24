@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { distPointSegment, ARENA, DEFAULT_WALLS, SPAWN_SLOTS, generateMap, validateMap, rotatePoint } from "../maps.mjs";
 
+import { GameEngine } from "../engine.mjs";
+import { hasLOS } from "../bots/lib/kit.mjs";
+
 function rotateWall(w) {
   const a = rotatePoint(w.x1, w.y1);
   const b = rotatePoint(w.x2, w.y2);
@@ -199,4 +202,38 @@ test("接头处取最严格净空，倒序排列不改变导航网格", () => {
     }
   }
   assert.equal(result.freeRatio, free / ((ARENA.width / 10 - 3) * (ARENA.height / 10 - 3)));
+});
+
+test("公平地图：D4 精确对称、八出生位全部互见、2–8 车实际开局不改变轮换", () => {
+  const seen = new Set();
+  const exact = w => JSON.stringify([w.x1, w.y1, w.x2, w.y2, w.t]);
+  for (const seed of [...Array(128).keys(), 0xffffffff]) {
+    const map = generateMap(seed, { fairMap: true });
+    assert.equal(map.seed, seed);
+    assert.deepEqual(generateMap(seed, { fairMap: true }), map);
+    const { walls } = map;
+    seen.add(JSON.stringify(walls));
+    assert.ok(validateMap(walls, { generated: true }).ok);
+    const keys = new Set(walls.map(exact));
+    assert.equal(keys.size, walls.length);
+    for (let w of walls) {
+      for (let i = 0; i < 4; i++) {
+        assert.ok(keys.has(exact(w)));
+        assert.ok(keys.has(exact({ ...w, x1: 900 - w.x1, x2: 900 - w.x2 })));
+        w = rotateWall(w);
+      }
+    }
+    for (let count = 2; count <= 8; count++) {
+      const bots = Array.from({ length: count }, (_, i) => ({ id: "b" + i, name: "B" + i }));
+      const game = new GameEngine({ bots, mapSeed: seed, walls });
+      const normal = new GameEngine({ bots, mapSeed: seed });
+      const pose = ({ x, y, angle }) => [x, y, angle];
+      assert.deepEqual(game.tanks.map(pose), normal.tanks.map(pose));
+      for (const a of game.tanks) for (const b of game.tanks) {
+        if (a !== b) assert.ok(hasLOS(game.walls, a.x, a.y, b.x, b.y, 8), 'seed ' + seed);
+      }
+    }
+  }
+  assert.ok(seen.size >= 125);
+  for (const seed of [0, 1, 1234]) assert.deepEqual(generateMap(seed, { fairMap: false }), generateMap(seed));
 });

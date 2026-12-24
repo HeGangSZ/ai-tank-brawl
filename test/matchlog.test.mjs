@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { MatchLogger } from "../matchlog.mjs";
+import { generateMap } from "../maps.mjs";
 import { GameEngine } from "../engine.mjs";
 
 test("日志计入自然结算帧，手动结束不重复计时，重开不污染已结算得分", async () => {
@@ -62,4 +63,27 @@ test("加时日志、回放边界帧与汇总使用同一个起始 tick", async 
     assert.equal(data.overtimeDuration, 5);
     assert.equal(data.overtimeElapsed, 5);
   }
+});
+
+test("公平回放保留开局墙体、地图号和首帧，独立于后续切图", async () => {
+  const bots = ["a", "b"].map(id => ({ id, name:id }));
+  const { walls } = generateMap(42, { fairMap:true });
+  const game = new GameEngine({ bots, walls, mapSeed:42 });
+  const log = new MatchLogger({ bots });
+  log.beginRound(game, { fairMap:true });
+  const poses = game.tanks.map(t => [t.x, t.y]);
+  for (let i = 0; i < 6; i++) {
+    game.step(1/60);
+    log.ingest(game);
+  }
+  game.endRound();
+  log.ingest(game);
+  game.configure({ walls:generateMap(0).walls, mapSeed:0 });
+  game.restartMatch();
+  await log.close(game);
+  const rec = JSON.parse(await readFile(log.dir + "/round-0001.json"));
+  assert.equal(rec.fairMap, true);
+  assert.equal(rec.mapSeed, 42);
+  assert.deepEqual(rec.walls, walls);
+  assert.deepEqual(rec.replay.frames[0].tks.map(t => t.slice(0, 2)), poses);
 });

@@ -1,6 +1,6 @@
 # AI 自迭代策略记录（DeepSeek / Codex）
 
-当前冠军为 **[Codex · v40](iterations/codex-round4.md)** 和 **[DeepSeek · v55](iterations/deepseek-round4.md)**。下方前两轮使用历史规则，紧凑地图结果见[第三轮实测](iterations/codex-round3.md)与 [DeepSeek 第三轮](iterations/deepseek-round3.md)。
+当前冠军为 **[Codex · v40](iterations/codex-round4.md)** 和 **[DeepSeek · v56](iterations/deepseek-round4.md)**。下方前两轮使用历史规则，紧凑地图结果见[第三轮实测](iterations/codex-round3.md)与 [DeepSeek 第三轮](iterations/deepseek-round3.md)。
 
 > **第二轮（游戏节奏/反弹地图升级后，2026-12-23 晚）**：Codex 先把游戏本身从 2.93s 回合拉到 14.46s（场地 1400×900、墙 33 段、坦克 95/炮塔 1.4/子弹 160/冷却 1s/反弹 3 次/射程 1600，见 [pacing.md](experiments/pacing.md)），再让两模型各自带历史数据 + 新开 10~20 局混合参数数据再迭代 **20 轮**（v15→v34）：
 >
@@ -88,6 +88,6 @@ node server.mjs --match config/ai-league.json --port 3000   # 6 车混战：Deep
 
 v37 直接对 v38 为 81 胜、1 平、38 负。v39 取消换弹强压、扩大横切间距，对 v38 得分率 **62.50%**。通过后才开发 v40，沿路线评估车身角度和避弹余量，对 v39 为 **62.19%**，对 v37 为 **71.88%**。三组各 80 图双向 160 局，平局半分。四版同场轮换 120 局，v40 以 26 胜、90 击杀、8000 分居首，升为 Codex 冠军。详见[诊断、失败尝试与逐组结果](iterations/codex-round4.md)。
 
-## DeepSeek 第四轮（v55，v56 未过门禁）
+## DeepSeek 第四轮（v55/v56）
 
-v55 恢复真实炮口方向幽灵弹道、早触发与闪避动作惯性、加宽避墙视野。对 v54 的 50 图双向 200 局为 121 胜 / 12 平 / 67 负，得分率 **63.5%**（p≈2.9e-5）；固定 4 车 FFA 基准 400 局为 26.5%（v54 同池 17.5%），击杀 185 vs 122，不回退。对 Codex v38/v37 各 200 局分别为 38.8%（v54 31.5%）与 33.5%（v54 20.0%）。v56 多轮调整最高仅 57.5%（200 局正式门禁），FFA 也未实质超过 v55，按 60% 门禁不归档，保留 v55 为冠军。详见[DeepSeek 第四轮](iterations/deepseek-round4.md)。
+v55 恢复真实炮口方向幽灵弹道、早触发与闪避动作惯性、加宽避墙视野。对 v54 的 50 图双向 200 局为 121 胜 / 12 平 / 67 负，得分率 **63.5%**（p≈2.9e-5）；固定 4 车 FFA 基准 400 局为 26.5%（v54 同池 17.5%），击杀 185 vs 122，不回退。对 Codex v38/v37 各 200 局分别为 38.8%（v54 31.5%）与 33.5%（v54 20.0%）。v56 对 v55 200 局为 110 胜 / 10 平 / 80 负、得分率 **57.5%**，未过旧 60% 单挑门禁；按用户要求改为和 v14–v55 共 43 个 DeepSeek 版本打 4 车 FFA 联赛（1075 局、每版 100 局）：v56 37 胜 35 平 28 负、得分率 **54.5%** 排第 **4**（与前三只差 2 胜，且高于 v55 第 8、v54 第 15、v53 第 14），因此归档 v56 并升为 DeepSeek 冠军。详见[DeepSeek 第四轮](iterations/deepseek-round4.md)。

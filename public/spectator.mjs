@@ -42,6 +42,7 @@ export function sameStandings(prev, next) {
 export function sameControls(prev, next) {
   const a = prev?.settings, b = next.settings;
   if (!a || !b || prev.phase !== next.phase || prev.round !== next.round ||
+      prev.fairMap !== next.fairMap || a.fairMap !== b.fairMap || a.fixedSeed !== b.fixedSeed ||
       prev.mapSeed !== next.mapSeed || a.auto !== b.auto || a.fixedMap !== b.fixedMap) return false;
   return b.tuning.every(({ key, target, prop }) =>
     a.pendingRules[key] === b.pendingRules[key] &&

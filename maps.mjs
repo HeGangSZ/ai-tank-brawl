@@ -1,4 +1,4 @@
-// maps.mjs —— 场地、出生点、默认地图与随机不对称地图生成（紧凑正方形 840×840）。
+// maps.mjs —— 场地、出生点、普通与公平地图生成（紧凑正方形 900×900）。
 // 墙体是一组"圆头线段"：{ x1, y1, x2, y2, t }，t 为粗细（胶囊直径）。
 // 只有宿主使用生成器；策略只能通过 obs.walls / snapshot.walls 读到当前地图。
 export const ARENA = Object.freeze({ width: 900, height: 900 });
@@ -371,8 +371,9 @@ function addRandomGroup(walls, rng, t) {
 
 export const MAX_GENERATED_FREE = 0.90;
 
-export function generateMap(seed) {
+export function generateMap(seed, { fairMap = false } = {}) {
   const s = Number(seed) >>> 0;
+  if (fairMap) return { seed: s, walls: fairWalls(s) };
   if (!s) return { seed: 0, walls: DEFAULT_WALLS };
   const rng = mulberry32(s);
   for (let attempt = 0; attempt < 60; attempt++) {
@@ -396,4 +397,55 @@ export function generateMap(seed) {
     }
   }
   return { seed: 0, walls: DEFAULT_WALLS };
+}
+
+// 公平图：在一个八分区采样整数端点，镜像并旋转整段，避免浮点舍入破坏 D4。
+const sightLines = SPAWN_SLOTS.flatMap((a, i) => SPAWN_SLOTS.slice(i + 1).map(b =>
+  ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })));
+
+function orbit({ x1, y1, x2, y2, t }) {
+  const walls = [];
+  for (let i = 0; i < 4; i++) {
+    walls.push({ x1, y1, x2, y2, t }, { x1: y1, y1: x1, x2: y2, y2: x2, t });
+    [x1, y1] = [ARENA.width - y1, x1];
+    [x2, y2] = [ARENA.width - y2, x2];
+  }
+  return walls;
+}
+
+function clearSight(w) {
+  // 线段最短距离覆盖圆头和相交，另留 8 单位余量。
+  return sightLines.every(line => segmentDistance(line, w) > w.t / 2 + 8);
+}
+
+function fairWalls(seed) {
+  const rng = mulberry32(seed);
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const walls = [];
+    const target = rng() < 0.5 ? 16 : 24;
+    for (let i = 0; i < 300 && walls.length < target; i++) {
+      const x1 = Math.round(rand(rng, 120, CX - 40));
+      const y1 = Math.round(rand(rng, 56, x1 - 55));
+      const angle = rng() * Math.PI * 2;
+      const length = rand(rng, 45, 120);
+      const wall = { x1, y1, x2: Math.round(x1 + length * Math.cos(angle)),
+        y2: Math.round(y1 + length * Math.sin(angle)), t: pickThickness(rng) };
+      if (!clearSight(wall)) continue;
+      const start = walls.length;
+      walls.push(...orbit(wall));
+      if (geometryError(walls, 60, start)) walls.length = start;
+    }
+    if (walls.length >= 16 && walls.every(clearSight) && validateMap(walls, { generated: true }).ok) {
+      return Object.freeze(walls.map(Object.freeze));
+    }
+  }
+  // 有界重试耗尽时仍用经过验证的两组对称墙，保留调用者的 seed。
+  const fallback = [
+    ...orbit({ x1: 331, y1: 177, x2: 373, y2: 152, t: 16 }),
+    ...orbit({ x1: 217, y1: 107, x2: 269, y2: 84, t: 20 }),
+  ];
+  if (!fallback.every(clearSight) || !validateMap(fallback, { generated: true }).ok) {
+    throw new Error("公平地图保底布局失效");
+  }
+  return Object.freeze(fallback.map(Object.freeze));
 }

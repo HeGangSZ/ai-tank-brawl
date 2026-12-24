@@ -2,7 +2,7 @@
 // server.mjs —— 观战服务：宿主进程跑权威模拟，策略在各自子进程里。
 import http from "node:http";
 import { readFile, readdir, writeFile, unlink, mkdir, stat } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, writeFileSync, rmSync } from "node:fs";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { networkInterfaces } from "node:os";
@@ -18,7 +18,7 @@ import {
   makeRules,
   tuningValues,
 } from "./engine.mjs";
-import { generateMap, DEFAULT_WALLS } from "./maps.mjs";
+import { generateMap } from "./maps.mjs";
 import { createBots, loadMatchConfig, parseTimeout, ROOT, stopBots } from "./bots.mjs";
 import { validateBot } from "./validate.mjs";
 import { runBenchmark, SUITES, RULE_PROFILES, REFERENCE_BOTS } from "./bench.mjs";
@@ -100,20 +100,45 @@ try {
 // ------------------------------ 对局状态 ------------------------------
 // 模式：手动开始 / 自动连开；地图：随机换图 / 固定沿用当前图；参数：待生效（下一回合开始生效）
 let autoMode = true;
-let fixedMap = false;
-let currentSeed = 0;
+// 仅持久化公平模式及其锁定种子。普通模式沿用原有的启动默认值。
+const mapFile = process.env.TANK_MAP_SETTINGS || path.join(ROOT, "data", "fair-map.json");
+const validSeed = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
+let fairMap = false;
+let fixedSeed = null;
+try {
+  const saved = JSON.parse(await readFile(mapFile, "utf8"));
+  fairMap = saved?.fairMap === true;
+  if (fairMap && validSeed(saved.fixedSeed)) fixedSeed = saved.fixedSeed;
+} catch (err) {
+  if (err.code !== "ENOENT") console.warn("无法读取公平地图设置", err.message);
+}
+
+// 与内存设置一起同步提交，避免并发请求或开局插入写入过程。
+function saveMapSettings(enabled, seed) {
+  const tmp = mapFile + "." + process.pid + ".tmp";
+  mkdirSync(path.dirname(mapFile), { recursive: true });
+  try {
+    writeFileSync(tmp, JSON.stringify({ fairMap: enabled, fixedSeed: enabled ? seed : null }));
+    renameSync(tmp, mapFile);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+let currentFairMap = fairMap;
+let currentSeed = fixedSeed ?? 0;
 let pendingRules = { ...DEFAULT_TUNING };
 
-const createEngine = (bots, walls) => new GameEngine({
+const createEngine = (bots, walls, mapSeed = currentSeed) => new GameEngine({
   bots: bots.map((rt) => ({ id: rt.id, name: rt.name, color: rt.color })),
   roundLimit: args.rounds,
   rules: makeRules(pendingRules),
   walls,
-  mapSeed: currentSeed,
+  mapSeed,
   autoStart: false,
 });
 
-let engine = createEngine(runtimes, DEFAULT_WALLS);
+let engine = createEngine(runtimes, generateMap(currentSeed, { fairMap }).walls);
 
 // 每场对局自动落盘到固定目录 data/matches/<matchId>/（meta.json / round-*.json / summary.json）
 const createLogger = (previousWrites) => new MatchLogger({
@@ -129,13 +154,14 @@ let pendingCommands = null;
 
 function makeSnapshotData() {
   const snap = engine.snapshot();
+  snap.fairMap = currentFairMap;
   snap.roundKills = roundKills;
   snap.bots = runtimes.map((rt) => ({ ...rt.info(), module: moduleName(rt) }));
   snap.timeoutMs = args.timeoutMs;
   snap.roundLimit = args.rounds;
   snap.settings = {
     auto: autoMode,
-    fixedMap,
+    fixedMap: fixedSeed !== null, fairMap, fixedSeed,
     mapSeed: currentSeed,
     pendingRules: { ...pendingRules },
     defaults: { ...DEFAULT_TUNING },
@@ -215,25 +241,26 @@ function nextRandomSeed(prev) {
   return s;
 }
 
-function nextMapForRound() {
-  if (fixedMap) return { seed:currentSeed, walls:engine.walls };
-  return generateMap(nextRandomSeed(currentSeed));
+function mapForSeed(seed) {
+  if (seed === currentSeed && fairMap === currentFairMap) return { seed, walls: engine.walls };
+  return generateMap(seed, { fairMap });
 }
 
 // 开始下一回合（或比赛结束后重新开始）。手动「开始」按钮与自动连开都走这里。
 function startNextRound() {
   if (!["idle", "waiting", "finished"].includes(engine.phase)) return false;
   const wasFinished = engine.phase === "finished";
-  const map = nextMapForRound();
+  const map = mapForSeed(fixedSeed ?? nextRandomSeed(currentSeed));
   engine.configure({ rules: makeRules(pendingRules), walls: map.walls, mapSeed: map.seed });
   currentSeed = map.seed;
+  currentFairMap = fairMap;
   if (wasFinished) {
     matchLogger = createLogger(matchLogger.chain);
     engine.restartMatch();
   } else engine.startRound();
   roundKills = [];
   pendingCommands = null;
-  matchLogger.beginRound(engine);
+  matchLogger.beginRound(engine, { fairMap: currentFairMap });
   broadcast();
   return true;
 }
@@ -415,6 +442,7 @@ async function listHistory(limit = 40) {
         roundTime: r.roundTime,
         timeLimit: r.timeLimit,
         mapSeed: r.mapSeed,
+        fairMap: r.fairMap === true,
         reason: r.roundEnd.reason,
         overtime: r.roundEnd.overtime ?? false,
         overtimeDuration: r.roundEnd.overtimeDuration ?? 0,
@@ -574,11 +602,14 @@ async function handleLineup(req, res) {
   try {
     nextBots = await createBots(modules.map((module) => ({ module })), { timeoutMs });
     if (shuttingDown || nextBots.some((rt) => rt.dead)) throw new Error("策略进程已停止");
-    const nextEngine = createEngine(nextBots, engine.walls);
+    const map = mapForSeed(fixedSeed ?? currentSeed);
+    const nextEngine = createEngine(nextBots, map.walls, map.seed);
     await matchLogger.close(engine, "lineup");
     for (const rt of runtimes) rt.stop();
     runtimes = nextBots;
     engine = nextEngine;
+    currentFairMap = fairMap;
+    currentSeed = map.seed;
     roundKills = [];
     pendingCommands = null;
     matchLogger = createLogger();
@@ -646,11 +677,11 @@ async function handleSettings(req, res) {
   if (!body) return;
   if (switching) return sendJson(res, 409, { error: "正在切换阵容" });
 
-  if (Object.keys(body).some(k => !["auto","fixedMap","rules","resetRules"].includes(k))) {
+  if (Object.keys(body).some(k => !["auto","fixedMap","fairMap","mapSeed","rules","resetRules"].includes(k))) {
     return sendJson(res, 400, { error:"未知设置字段" });
   }
   // 先校验所有字段，再统一应用
-  const next = { auto: autoMode, fixedMap };
+  const next = { auto: autoMode, fixedMap: fixedSeed !== null };
   if (body.auto !== undefined) {
     if (typeof body.auto !== "boolean") return sendJson(res, 400, { error: "auto 必须是 true/false" });
     next.auto = body.auto;
@@ -659,6 +690,14 @@ async function handleSettings(req, res) {
     if (typeof body.fixedMap !== "boolean") return sendJson(res, 400, { error: "fixedMap 必须是 true/false" });
     next.fixedMap = body.fixedMap;
   }
+  if (body.fairMap !== undefined && typeof body.fairMap !== "boolean") {
+    return sendJson(res, 400, { error: "fairMap 必须是 true/false" });
+  }
+  if (body.mapSeed !== undefined && (!next.fixedMap || !validSeed(body.mapSeed))) {
+    return sendJson(res, 400, { error: "mapSeed 需要固定地图且为 0..4294967295 的整数" });
+  }
+  const nextFair = body.fairMap ?? fairMap;
+  const nextSeed = next.fixedMap ? body.mapSeed ?? fixedSeed ?? currentSeed : null;
   let nextRules = { ...pendingRules };
   if (body.resetRules === true) nextRules = { ...DEFAULT_TUNING };
   else if (body.resetRules !== undefined && body.resetRules !== false) {
@@ -678,13 +717,23 @@ async function handleSettings(req, res) {
     nextRules = tuningValues(makeRules(nextRules));
   }
 
+  if (nextFair !== fairMap || (nextFair && nextSeed !== fixedSeed)) {
+    try { saveMapSettings(nextFair, nextSeed); }
+    catch { return sendJson(res, 500, { error: "无法保存公平地图设置" }); }
+  }
+  fixedSeed = nextSeed;
+  fairMap = nextFair;
   const autoWas = autoMode;
   pendingRules = nextRules;
-  fixedMap = next.fixedMap;
   autoMode = next.auto;
 
   // 参数：空闲时立即同步到预览；对局中/间隔中只影响下一回合
-  if (engine.phase === "idle") engine.configure({ rules: makeRules(pendingRules) });
+  if (engine.phase === "idle") {
+    const map = mapForSeed(fixedSeed ?? currentSeed);
+    engine.configure({ rules: makeRules(pendingRules), walls: map.walls, mapSeed: map.seed });
+    currentSeed = map.seed;
+    currentFairMap = fairMap;
+  }
 
   if (!autoMode && engine.phase === "intermission") {
     engine.phase = "waiting";
@@ -697,13 +746,14 @@ async function handleSettings(req, res) {
     ok: true,
     settings: {
       auto: autoMode,
-      fixedMap,
+      fixedMap: fixedSeed !== null, fairMap, fixedSeed,
       mapSeed: currentSeed,
       pendingRules: { ...pendingRules },
     },
     current: {
       phase: engine.phase,
       round: engine.round,
+      fairMap: currentFairMap,
       mapSeed: engine.mapSeed,
       rules: tuningValues(engine.rules),
     },
@@ -964,7 +1014,7 @@ async function handle(req, res) {
       round: engine.round,
       phase: engine.phase,
       auto: autoMode,
-      fixedMap,
+      fixedMap: fixedSeed !== null, fairMap: currentFairMap,
       mapSeed: engine.mapSeed,
       rules: tuningValues(engine.rules),
       bots: runtimes.map((rt) => ({ id: rt.id, name: rt.name, dead: rt.dead, errors: rt.errors, timeouts: rt.timeouts })),
@@ -1048,7 +1098,7 @@ console.log("  对局：" + runtimes.map((rt) => rt.name).join(" vs "));
 console.log("  回合上限：" + (args.rounds > 0 ? `${args.rounds} 回合` : "无限"));
 console.log("  本机观战：" + `http://127.0.0.1:${args.port}`);
 for (const u of lanUrls(args.port)) console.log("  局域网观战：" + u);
-console.log("  观战页右侧面板：开始 / 自动连开 / 固定地图 / 坦克参数 / 恢复默认");
+console.log("  观战页右侧面板：开始 / 自动连开 / 固定地图 / 公平模式 / 坦克参数 / 恢复默认");
 console.log("  控制接口：POST /api/control {\"action\":\"start\"}  ·  POST /api/settings {\"auto\":true,\"fixedMap\":false,\"rules\":{...}}");
 console.log("  对局数据：每回合自动落盘到 " + MATCH_DATA_DIR + "/<matchId>/（round-*.json 含完整事件时间线与统计）");
 console.log("  校验接口：POST /api/validate  （默认仅本机；body: {\"module\":\"bots/xxx.mjs\"}）");

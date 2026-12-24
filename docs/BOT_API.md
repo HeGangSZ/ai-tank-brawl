@@ -18,6 +18,8 @@
    - 这是**协议级隔离**，不是操作系统级沙箱：策略以当前用户身份运行。只运行你信任的 AI 写的策略，别执行来路不明的代码。
 3. **观测信息对所有人对称且只含公开数据。** 你能看到自己、所有坦克的位置/朝向/血量、所有子弹、当前地图墙体、比分、当前规则；看不到对手的冷却、策略代码/记忆、未来事件。JS 策略的 `think` 每帧（60Hz）同步调用一次，必须快（默认硬上限 80ms/帧）。
 
+> **公平模式（默认关闭）**：观战页在「固定地图」下方开启。公平图用种子生成 16 或 24 段墙，每组墙由同一线段旋转和镜像得到，满足正方形的全部 8 种对称变换（D4）。生成器检查全部 8 个出生点的 28 条连线，确保到每段墙中线的最短距离大于墙半径加 8 px，包含圆头。2–8 车开局均无遮挡，不改变出生分配、朝向和物理规则。保证仅针对开局墙体视线，同线的车辆仍能拦截炮弹。最多尝试 16 组布局，耗尽后使用已校验的对称保底图。复现要同时指定模式和种子，回放始终使用记录中的墙体。
+
 > **紧凑正方形随机地图（900×900）**：默认每个新回合换一张随机地图——**7~11 个结构**（斜向长条 / L·V 折角 / 之字折线 / Y 三臂 / 丁字 / 十字星）随机散布，共 **16~34 段胶囊墙**（默认图 seed 0 为 25 段），墙长、粗细、角度、位置、数量都变；**不再要求四重旋转对称**。生成器会拒绝贴边、中央过近、出生位过近、互距不足、深 U 口袋、孤立区域与窄支路，并保证宽通道全连通；闸述见 4.1 后的地图约束。观战页勾选「固定地图」则沿用当前地图不再随机；取消勾选后下一回合重新随机。**策略不能写死某一回合的墙位置或规则数值，必须读 `obs.walls` 与 `obs.rules`。**
 
 > **子弹会反弹**：子弹撞到墙体或场地边界会镜面反射，每次反弹消耗 1 次反弹次数，用完后再撞墙才消失；同时受总射程限制（默认反弹 3 次、射程 1600px，均可在观战页调整）。子弹反弹后也不会命中发射者。注意 `obs.bullets` 里的 `vx/vy` 会随反弹改变，`bouncesLeft` 是剩余反弹次数。
@@ -147,7 +149,7 @@ node validate.mjs --cmd "python3 bots/example-python.py"
 | --- | --- |
 | 场地 | **900 × 900 px（9×9 格，正方形）**，四周不可越过 |
 | 模拟频率 | 固定 60 Hz（dt = 1/60 s），确定性步进 |
-| 墙体 | 一组圆头线段（胶囊）`{x1,y1,x2,y2,t}`，段数/位置/长度/角度/粗细每回合可变（随机地图 16~34 段、不对称、四象限分布、≥35% 斜向面，粗细 16~22；默认图 25 段）；坦克被挡住，子弹撞墙/边界会反弹 |
+| 墙体 | 一组圆头线段（胶囊）`{x1,y1,x2,y2,t}`，段数/位置/长度/角度/粗细每回合可变（普通随机地图 16~34 段、不对称、四象限分布、≥35% 斜向面，粗细 16~22；默认图 25 段）；坦克被挡住，子弹撞墙/边界会反弹 |
 | 坦克半径 / 血量 | 16 px / 100 HP（可调 40~400） |
 | 前进速度 | **145 px/s**（`throttle=1`，可调 60~320）；倒车 0.65 倍 |
 | 车体转向 | **2.3 rad/s**（`turn=1`，可调 1~8） |
@@ -163,7 +165,7 @@ node validate.mjs --cmd "python3 bots/example-python.py"
 
 坐标与角度约定：原点在左上角，x 向右、y 向下；角度 0 指向 +x，`π/2` 指向 +y（屏幕向下），单位弧度；`turretWorld` 归一化到 `[-π, π)`。所有位置每帧都在变化，碰撞后的真实速度见 `vx/vy`。
 
-随机图与默认紧凑图约束：出生净空 ≥60px、中央净空 ≥64px（墙不聚中心）、独立墙间及边界净距 ≥56px/44px、接头夹角 ≥70°；宽通道全连通、出生点到中心路径至多比曼哈顿距离多 200px；10px 网格可行比例 76%~93%（生成器限制 ≤90%），窄支路深度 ≤40px；四象限墙长各 ≥150px、斜向（15°~75°）≥35%。生成器最多重抽 60 次，失败回退 seed 0。详见 [地图质量与复现](../README.md#地图质量与复现) 与 [紧凑正方形实验](experiments/compact-square.md)。
+普通随机图与默认紧凑图约束：出生净空 ≥60px、中央净空 ≥64px（墙不聚中心）、独立墙间及边界净距 ≥56px/44px、接头夹角 ≥70°；宽通道全连通、出生点到中心路径至多比曼哈顿距离多 200px；10px 网格可行比例 76%~93%（生成器限制 ≤90%），窄支路深度 ≤40px；四象限墙长各 ≥150px、斜向（15°~75°）≥35%。生成器最多重抽 60 次，失败回退 seed 0。详见 [地图质量与复现](../README.md#地图质量与复现) 与 [紧凑正方形实验](experiments/compact-square.md)。
 
 `hit.damage`、累计伤害和评测均按目标实际损失的 HP 统计，最后一发超过剩余 HP 的部分不计入。命中、击杀、胜者奖励不变。默认常规 1800 帧，加时最多 900 帧，连开间隔 90 帧（1.5 秒），默认射击间隔 33 帧（0.55s）。超时/多人存活手动结束按平局结算（`roundsDrawn+1`，不计 `roundsLost`）。
 
@@ -224,7 +226,7 @@ node validate.mjs --cmd "python3 bots/example-python.py"
 | `arena` | `{width,height}` | 场地尺寸（900×900 正方形） |
 | `walls` | `[{x1,y1,x2,y2,t}]` | **当前回合地图**的胶囊墙列表（两端点 + 粗细），只读；每回合可能不同 |
 | `rules` | object | **当前回合生效**的规则数值副本，见下 |
-| `mapSeed` | number | 当前地图编号（0 = 默认固定地图，其他 = 随机地图种子） |
+| `mapSeed` | number | 当前地图编号（普通模式 0 为默认图，公平模式 0 也是有效种子） |
 | `me` | object | 自己的状态，见下 |
 | `enemies` | array | 其他所有坦克的状态（含已阵亡的，用 `alive` 判断） |
 | `bullets` | array | 场上所有子弹 |
@@ -428,6 +430,7 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | **暂停 / 继续** | 空格或主按钮控制实时对局和连开倒计时。输入框、按钮、折叠标题、可编辑区域和回放模式保留原有按键行为 |
 | **结束本回合** | 对局进行中可点：立即结算本回合（`reason: "manual"`）；只剩 1 辆存活才判胜，多人存活时按平局 |
 | **自动连开** | **默认打开**：回合结束 → 默认 1.5 秒倒计时 → 自动开下一回合；空闲/等待时打开会立即开局；关闭后当前回合打完就停在“等待开始” |
+| **公平模式** | 开启后每回合随机生成对称且开局全员互见的地图。锁定后可输入 1–8 位十六进制地图号，点「应用」换图 |
 | **固定地图** | 勾选后每回合沿用当前地图（初始为默认图 #000000；随机回合中勾选则锁住当前随机图）；取消勾选后下一回合重新随机 |
 | **坦克参数（默认折叠）** | 12 个滑条 + 数字输入：移动速度、车体转向、炮塔转速、开火间隔、子弹速度、子弹伤害、坦克血量、反弹次数、子弹射程、回合时限、加时赛、连开间隔；改动下一回合生效，带“待生效”标记 |
 | **恢复默认** | 全部参数恢复默认值（默认伤害 100 = 血量 100 一击必杀；反弹 3 次、射程 1600、常规 30 秒、加时 15 秒） |
@@ -449,9 +452,9 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | `GET /api/history?limit=N` | 最近 N 条历史回合列表：`matchId,file,round,startedAt,roundTime,reason,winnerName,players[],replayable,wallCount`（旧回合 `replayable:false`） |
 | `GET /api/history/round?matchId=&file=` | 取该回合完整记录（含 `replay.frames` 20Hz 逐帧快照；无回放数据时仅返回结果/事件） |
 | `GET /api/lineup` | 列出可选出战模型（现役 + 历史版本，含 name/color/author/description/group/module）、当前已选阵容与数量上下限（2~8） |
-| `POST /api/lineup` | `{"modules":["bots/versions/codex-v34.mjs", ...]}` 切换阵容：校验 2~8 个唯一合法模块，启动新策略进程/引擎，关闭旧对局并回到待开始（自动连开/规则/固定地图保留）；返回 `{ok,state}` 或错误 |
+| `POST /api/lineup` | `{"modules":["bots/versions/codex-v34.mjs", ...]}` 切换阵容：校验 2~8 个唯一合法模块，启动新策略进程/引擎，关闭旧对局并回到待开始（自动连开/规则/固定地图/公平模式保留）；返回 `{ok,state}` 或错误 |
 | `GET /api/stream` | SSE 实时流，每个模拟帧一条 `data: <JSON>\n\n`。每个连接的首帧是完整状态（同 `/api/state`）；后续帧只含动态字段，`settings / bots / walls / arena / rules / timeLimit / timeoutMs / roundLimit` 仅在变化时随帧重发。请求带 `Accept-Encoding: gzip` 时响应为逐帧 flush 的 `Content-Encoding: gzip` 流（浏览器 EventSource 自动协商并解压）。接入第三方客户端时请把后续帧合并到最后一份完整状态上，或直接轮询 `/api/state` |
-| `GET /api/health` | 健康检查：`{ok,tick,round,phase,auto,fixedMap,mapSeed,rules,bots[]}` |
+| `GET /api/health` | 健康检查：`{ok,tick,round,phase,auto,fixedMap,fairMap,mapSeed,rules,bots[]}` |
 | `POST /api/control` | `{ "action": "start" }`：手动开始下一回合（`finished` 时清零重新开始；`playing`/`intermission`/`paused` 中返回 `started:false`）；`{ "action": "end" }`：手动结束当前回合（仅 `playing` 有效，返回 `ended`）。另支持 `pause` 和 `resume`，见下文 |
 | `POST /api/settings` | 见下 |
 | `GET /api/benchmark` / `POST /api/benchmark` | 套件信息 / 自测评测（见第 7.3 节） |
@@ -460,13 +463,16 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 `POST /api/settings` 请求体（字段都可选，可组合）：
 
 ```json
-{ "auto": true, "fixedMap": false, "rules": { "speed": 220, "fireCooldown": 0.4, "damage": 60, "timeLimit": 30, "overtime": 15 }, "resetRules": false }
+{ "auto": true, "fixedMap": true, "fairMap": true, "mapSeed": 42, "rules": { "speed": 220, "fireCooldown": 0.4, "damage": 60, "timeLimit": 30, "overtime": 15 }, "resetRules": false }
 ```
 
+- `fairMap` 为布尔值。待开始时立即预览，其他阶段从下一回合（含自动连开、重新开始）生效。切换阵容后按新设置预览。解除固定后下一局重新抽种子，关闭公平模式后恢复普通生成器。
+- `mapSeed` 仅在固定地图开启时可传，取整数 0–4294967295，例如 42 对应页面的 #00002A。固定时切换模式保留编号。服务将公平开关与锁定的公平种子原子写入 `data/fair-map.json`（可用 `TANK_MAP_SETTINGS` 指定路径），普通模式的固定状态仍只在进程内保留。
+- `settings.fairMap` 和 `settings.fixedSeed` 表示下一局设置（未固定时为 null 的是 fixedSeed）。`current.fairMap`、状态快照和健康检查顶层的 `fairMap` 表示当前地图。原有 `mapSeed` 始终表示当前地图号。
 - `auto`：自动连开开关（布尔）；`fixedMap`：固定地图开关（布尔）。
 - `rules`：任意可调参数键 → 数字（键见 4.1 表，未知键返回 400）；越界值由宿主裁剪并按步进取整；**下一回合生效**。
 - `resetRules: true`：全部参数恢复默认（与 `rules` 同时给时以 `resetRules` 为准）。
-- 返回 `{ ok: true, settings: {auto,fixedMap,mapSeed,pendingRules}, current: {phase,round,mapSeed,rules} }`；错误返回 400/405。
+- 返回 `{ ok: true, settings: {auto,fixedMap,fairMap,fixedSeed,mapSeed,pendingRules}, current: {phase,round,fairMap,mapSeed,rules} }`；参数或方法错误返回 400/405，保存失败返回 500。
 
 新建规则未指定 `overtime` 时默认 15 秒，包括只指定 `timeLimit` 的配置。设置接口按字段更新，省略的键保留待生效值。发送 `{"rules":{"overtime":0}}` 可关闭加时。
 
@@ -476,7 +482,7 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 - 继续时回到原阶段。若暂停连开倒计时后关闭了自动连开，继续时进入 `waiting`。暂停期间修改规则仍在下一回合生效。
 - `roundKills` 是本回合按发生顺序累积的 `{tick,shooterId,targetId}` 数组，新回合清空。观战页按首条判定首杀，同一射手相邻击杀间隔不超过 4 秒即连杀。回放使用日志里的 `kill` 事件和回合起始 tick，暂停回放仅影响本地。
 
-状态 JSON（`/api/state` 全量；SSE 见上）：`engine.snapshot()` + `bots[]`（name/color/author/description/errors/timeouts/dead/lastError）+ `timeoutMs` + `roundLimit` + `settings{auto,fixedMap,mapSeed,pendingRules,defaults,tuning}`。快照包含：`phase`、`round`、`mapSeed`、`walls`、`rules`（当前生效）、`tanks[]`（含 score/kills/roundWins/hits/damage）、`bullets[]`（含 bouncesLeft/traveled/range）、`scores`、`lastRoundEnd`、`events`（`shot / bounce / hit / kill / wallHit / rangeEnd / roundStart / overtimeStart / roundEnd / intermissionOver / matchEnd`）。
+状态 JSON（`/api/state` 全量；SSE 见上）：`engine.snapshot()` + `bots[]`（name/color/author/description/errors/timeouts/dead/lastError）+ `timeoutMs` + `roundLimit` + `settings{auto,fixedMap,fairMap,fixedSeed,mapSeed,pendingRules,defaults,tuning}`。快照包含：`phase`、`round`、`mapSeed`、`walls`、`rules`（当前生效）、`tanks[]`（含 score/kills/roundWins/hits/damage）、`bullets[]`（含 bouncesLeft/traveled/range）、`scores`、`lastRoundEnd`、`events`（`shot / bounce / hit / kill / wallHit / rangeEnd / roundStart / overtimeStart / roundEnd / intermissionOver / matchEnd`）。
 
 ### 8.5 对局数据落盘（固定目录 `data/matches/`）
 
@@ -485,7 +491,7 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | 文件 | 内容 |
 | --- | --- |
 | `meta.json` | 对局配置：机器人名单（名称/颜色/来源/作者）、超时、回合上限、默认参数与可调参数范围 |
-| `round-0001.json` … | **每回合完整过程数据**：`mapSeed`、`walls`、`rules`、`roundTime`、`roundEnd`（reason/winner/scores）、按 tick 排序的 `events[]`、每辆坦克的 `roundStats` 与 `totalStats`（含 `roundsWon/roundsDrawn/roundsLost`），以及 `replay`（20Hz 逐帧快照：坦克位置/炮塔/存活/HP、子弹位置/速度/是否反弹；供网页历史回放） |
+| `round-0001.json` … | **每回合完整过程数据**：`fairMap`（旧记录缺省为 false）、`mapSeed`、`walls`、`rules`、`roundTime`、`roundEnd`（reason/winner/scores）、按 tick 排序的 `events[]`、每辆坦克的 `roundStats` 与 `totalStats`（含 `roundsWon/roundsDrawn/roundsLost`），以及 `replay`（20Hz 逐帧快照：坦克位置/炮塔/存活/HP、子弹位置/速度/是否反弹；供网页历史回放） |
 | `summary.json` | 对局结束（打满回合上限或服务关闭）时写入：总览、各机器人累计统计、回合文件列表；中途关服时进行中的回合记为 `round-XXXX-incomplete.json` |
 
 直播快照与观测使用相同的顶层 `overtime` 和 `timeLeft` 语义。`snapshot.timeLimit` 与 `rules.round.timeLimit` 均为常规时长，`rules.round.overtime` 为加时秒数。SSE 每帧携带动态时钟。
@@ -509,7 +515,7 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | `steerTo(current, target, gain=2.4)` | 比例控制转向量 |
 | `leadAngle(me, enemy, bulletSpeed)` | 按目标当前速度求截击点并返回瞄准世界角（`bulletSpeed` 请传 `obs.rules.bullet.speed`） |
 | `nearestOnSegment(px,py,x1,y1,x2,y2)` / `distPointSegment(px,py,w)` / `segmentDistance(a,b)` | 点到线段最近点、点到胶囊中心线距离、两线段最短距离 |
-| `hasLOS(walls, x1, y1, x2, y2, pad=0)` | 两点连线是否被胶囊墙挡住（严格小于 `t/2 + pad` 算挡住） |
+| `hasLOS(walls, x1, y1, x2, y2, pad=0)` | 两点连线是否被胶囊墙挡住（小于等于 `t/2 + pad` 算挡住） |
 | `rayDist(walls, arena, x, y, angle, maxDist=120, bodyRadius=16)` | 沿角度到最近墙/边界的距离（胶囊墙按 `t/2 + bodyRadius` 扩张） |
 | `wallAvoid(walls, arena, me, desired, look=80)` | 朝 desired 被挡时挑最空偏角，返回 `{turn, heading, blocked, clearance}` |
 | `incomingThreat(me, bullets, radius=16, horizon=0.9)` | 扫描来袭子弹，返回最危险的一枚或 `null`（`{bullet,time,miss,danger,score}`） |

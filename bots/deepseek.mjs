@@ -1,10 +1,10 @@
 import { clamp, diff, dist, leadAngle, hasLOS, turretWorld, rayDist, wallAvoid, norm, nearestOnSegment, segmentDistance } from "./lib/kit.mjs";
 
 export const meta = {
-  name: "DeepSeek · v55",
+  name: "DeepSeek · v56",
   color: "#3b82f6",
   author: "DeepSeek",
-  description: "在 v54 基础上：敌方下一发按真实炮口方向预判（幽灵弹道）；闪避触发裕量 6→16、0.12s 闪避动作惯性；避墙视野 95/105→160px。门禁 v55 vs v54 200 局 121/12/67，得分率 63.5%。",
+  description: "在 v55 基础上：闪避触发裕量 16→24px；敌方冷却将尽（0.15s 内）倒车+反向转向破坏其提前量；提前量按敌方速度突变自适应（突变 0.28s 内 0.35，平稳时 0.95）。",
 };
 
 export function init() {
@@ -318,6 +318,15 @@ export function think(obs, mem) {
   const turretMax = Math.max(0.8, obs.rules?.tank?.turretSpeed ?? 4.6);
   const K_TURN = 9.5;
 
+  // 记录敌方速度突变（急停/倒车/变向）的衰减记忆，用于选择提前量强度
+  const track = mem.track || (mem.track = {});
+  for (const e of enemies) {
+    const prev = track[e.id];
+    const fresh = !prev || prev.round !== obs.round;
+    const jumpRaw = fresh ? 0 : Math.hypot((e.vx ?? 0) - (prev.vx ?? 0), (e.vy ?? 0) - (prev.vy ?? 0));
+    track[e.id] = { round: obs.round, vx: e.vx ?? 0, vy: e.vy ?? 0, jump: fresh ? 0 : Math.max(jumpRaw, (prev.jump ?? 0) * 0.88) };
+  }
+
   let target = null;
   let best = Infinity;
   for (const e of enemies) {
@@ -371,7 +380,7 @@ export function think(obs, mem) {
   let threat = false;
   if (allPaths.length) {
     const navRes = rolloutMove(me, turn, throttle, obs, rollHorizon, allPaths, br, turnMax);
-    if (navRes.hitT < Infinity || navRes.minClear < 16) {
+    if (navRes.hitT < Infinity || navRes.minClear < 24) {
       threat = true;
       const fresh = !(mem.evAt != null && obs.time - mem.evAt <= 0.12);
       const navTurn = fresh ? turn : mem.evT, navThrottle = fresh ? throttle : mem.evTh;
@@ -392,6 +401,12 @@ export function think(obs, mem) {
   }
   if (!threat) mem.evAt = -1;
 
+  if (!threat && bulletSpeed >= 250 && los && d < 280) {
+    const eL = mem.lastShotAt?.[target.id];
+    const eCd = obs.rules?.tank?.fireCooldown ?? 0.55;
+    const untilReady = eL == null ? 0 : eL + eCd - obs.time;
+    if (untilReady > 0.02 && untilReady < 0.15) { throttle = -1; turn = -turn; }
+  }
   if (!threat && (bulletSpeed < 250 || (enemies.length > 1 && (d <= 181 || !los)))) { throttle = 0; turn = 0; }
 
   // 贴墙/卡住处理
@@ -418,7 +433,8 @@ export function think(obs, mem) {
 
   // 瞄准与开火：有直射视线可打时也可穿插墙面一次反射的反弹球；无直射时只能反弹球
   const bulletRadius = obs.rules?.bullet?.radius ?? 4.5;
-  const leadGain = bulletSpeed < 250 ? 0.85 : bulletSpeed < 440 ? 0.0 : 0.65;
+  const tjump = track[target.id]?.jump ?? 0;
+  const leadGain = bulletSpeed < 250 ? 0.85 : bulletSpeed < 440 ? 0.0 : (tjump > 45 ? 0.35 : 0.95);
   const directAim = norm(toTarget + diff(toTarget, leadAngle(me, target, bulletSpeed)) * leadGain);
   const aimClearDirect = los && hasLOS(obs.walls, me.x, me.y, me.x + Math.cos(directAim) * Math.max(0, d - 18), me.y + Math.sin(directAim) * Math.max(0, d - 18), 4);
   const directOk = los && aimClearDirect;
