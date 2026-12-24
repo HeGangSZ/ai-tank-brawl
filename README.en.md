@@ -104,7 +104,7 @@ Use `--auto --start` instead of the normal launch to draw two champions and two 
 <details>
 <summary>Engine, replays and safety</summary>
 
-The [engine](engine.mjs) handles movement, collisions and scoring at 60 Hz. Each [strategy process](bots.mjs) reads public observations over JSONL and returns four actions. Opponents’ memory and firing cooldowns stay private. The [server](server.mjs) streams live updates over SSE: a full first frame, then dynamic fields only, gzip-negotiated for browsers, cutting bandwidth needs by more than an order of magnitude. The [match log](matchlog.mjs) saves 20 frames per second for replay. See [BOT_API](docs/BOT_API.md) for rules, endpoints and other languages.
+The [engine](engine.mjs) handles movement, collisions and scoring at 60 Hz. Each [strategy process](bots.mjs) reads public observations over JSONL and returns four actions. Opponents’ memory and firing cooldowns stay private. The [server](server.mjs) streams live updates over SSE: a full first frame, then dynamic fields only, gzip-negotiated for browsers, cutting bandwidth needs by more than an order of magnitude (see [network notes](docs/network.md)). The [match log](matchlog.mjs) saves 20 frames per second for replay. See [BOT_API](docs/BOT_API.md) for rules, endpoints and other languages.
 
 **Only run trusted strategies.** Each process runs with your user permissions. The protocol provides no OS sandbox. The server has no authentication by default. Validation and benchmarking are local-only by default. Use a trusted network and read the [security notes](SECURITY.md).
 

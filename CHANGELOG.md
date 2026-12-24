@@ -5,6 +5,9 @@
 - Low-bandwidth SSE: the first frame is a full snapshot; later frames carry
   only dynamic fields, resend static groups on change, and negotiate gzip.
   Browser stream traffic drops from ~440 KB/s to ~18 KB/s (~304 bytes/frame).
+  TCP_NODELAY is on for server sockets; the client also uses a 3-frame playout
+  buffer so bursty Wi-Fi/Tailscale delivery still renders smoothly. See
+  docs/network.md for measurements.
 - Clearer hit feedback: bigger impact rings, a hit marker and floating damage
   number at the contact point; kills add a brief flash to the existing burst.
 - Health bars are hidden under one-shot rules and appear automatically when
