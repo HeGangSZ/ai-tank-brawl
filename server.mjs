@@ -907,6 +907,7 @@ async function handle(req, res) {
     }
   }
   if (pathname === "/api/stream") {
+    if (req.socket?.setNoDelay) req.socket.setNoDelay(true);
     const gzip = /\bgzip\b/i.test(String(req.headers["accept-encoding"] || ""));
     const headers = {
       "Content-Type": "text/event-stream; charset=utf-8",
@@ -995,6 +996,12 @@ const server = http.createServer((req, res) => {
     console.error("[http]", err);
     try { sendJson(res, 500, { error: "服务器内部错误" }); } catch {}
   });
+});
+// SSE writes one small frame per tick. Nagle + delayed ACK would batch them
+// into ~100 ms bursts on Wi-Fi/Tailscale links even though bytes are tiny.
+server.on("connection", (socket) => {
+  socket.setNoDelay(true);
+  socket.setKeepAlive(true, 30000);
 });
 
 server.once("close", () => {
