@@ -164,7 +164,10 @@ let state = null;
 const tankVis = new Map();
 const bulletVis = new Map();
 const flightPaths = new Map();
+const TRAIL_LINGER_MS = 1700; // 击杀/反弹轨迹停留时间（此前 1150ms）
+const TRAIL_FADE_MS = 700;    // 尾段淡出时间
 let bankHits = [];
+let killTrails = [];
 const fx = [];
 let banner = null;
 let lastRoundEnd = null;
@@ -700,6 +703,7 @@ function ingest(s) {
     tankVis.clear();
     bulletVis.clear();
     flightPaths.clear();
+    killTrails = [];
   }
   if (s.phase === "idle" && prev?.phase !== "idle") {
     tankVis.clear();
@@ -707,6 +711,7 @@ function ingest(s) {
     fx.length = 0;
     flightPaths.clear();
     bankHits = [];
+    killTrails = [];
   }
   if (s.arena && (s.arena.width !== W || s.arena.height !== H)) {
     W = s.arena.width;
@@ -740,6 +745,7 @@ function ingest(s) {
     bulletVis.clear();
     flightPaths.clear();
     bankHits = [];
+    killTrails = [];
     lastRoundEnd = null;
   }
   for (const b of s.bullets) {
@@ -760,9 +766,13 @@ function ingest(s) {
     // 只回放收到的真实事件。断线漏掉折点时跳过，避免画出穿墙假轨迹。
     if (ev.type === "shot") flightPaths.set(ev.bulletId, [ev]);
     if (ev.type === "bounce") flightPaths.get(ev.bulletId)?.push(ev);
-    if (ev.type === "hit" && ev.bouncesUsed > 0) {
+    if (ev.type === "hit" && ev.bouncesUsed > 0 && ev.hp > 0) {
       const path = flightPaths.get(ev.bulletId);
-      if (path?.length === ev.bouncesUsed + 1) bankHits.push({points:[...path,ev], until:now+1150});
+      if (path?.length === ev.bouncesUsed + 1) bankHits.push({points:[...path,ev], until:now+TRAIL_LINGER_MS});
+    }
+    if (ev.type === "kill") {
+      const path = flightPaths.get(ev.bulletId);
+      if (path?.length) killTrails.push({ points: [...path, { x: ev.x, y: ev.y }], until: now + TRAIL_LINGER_MS, color: colorOf(ev.shooterId) });
     }
     if (ev.type === "shot") handleEvent(ev, ev.color || colorOf(ev.ownerId));
     else if (ev.type === "hit") handleEvent(ev, colorOf(ev.targetId));
@@ -1058,7 +1068,7 @@ function draw(now) {
   if (bankHits.length) bankHits = bankHits.filter(hit => hit.until > now);
   for (const {points, until} of bankHits) {
     ctx.save();
-    ctx.globalAlpha = Math.min(0.9, (until-now)/800);
+    ctx.globalAlpha = Math.max(0, Math.min(0.9, (until-now)/TRAIL_FADE_MS));
     ctx.strokeStyle = "#ea680c";
     ctx.lineWidth = 3;
     ctx.setLineDash([9, 6]);
@@ -1072,6 +1082,32 @@ function draw(now) {
       ctx.arc(p.x,p.y,8,0,TAU);
       ctx.stroke();
     }
+    ctx.restore();
+  }
+  if (killTrails.length) killTrails = killTrails.filter(trail => trail.until > now);
+  for (const trail of killTrails) {
+    const points = trail.points;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(0.95, (trail.until - now) / TRAIL_FADE_MS));
+    ctx.strokeStyle = trail.color;
+    ctx.fillStyle = trail.color;
+    ctx.lineWidth = 2.8;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (const p of points.slice(1)) ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+    for (const p of points.slice(1, -1)) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3.4, 0, TAU);
+      ctx.fill();
+    }
+    const end = points[points.length - 1];
+    ctx.beginPath();
+    ctx.arc(end.x, end.y, 5.2, 0, TAU);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#fb923c";
+    ctx.stroke();
     ctx.restore();
   }
   for (const [, v] of bulletVis) drawBullet(v);
@@ -1117,8 +1153,8 @@ function frame(now) {
   if (replayMode && replay) advanceReplay(now);
   // Keep tanks and shells at the same visual delay in pixels so impacts line up
   // with the server collision instead of shells visibly crossing a tank sprite.
-  const tankSpeed = Math.max(30, Number(state?.rules?.tank?.speed) || 145);
-  const bulletSpeed = Math.max(30, Number(state?.rules?.bullet?.speed) || 450);
+  const tankSpeed = Math.max(30, Number(state?.rules?.tank?.speed) || 240);
+  const bulletSpeed = Math.max(30, Number(state?.rules?.bullet?.speed) || 720);
   const k = 1 - Math.exp(-dt * 30);
   for (const [, v] of tankVis) {
     v.x += (v.tx - v.x) * k;
@@ -1147,7 +1183,7 @@ function frame(now) {
   if (shake < 0.04) shake = 0;
   draw(now);
   if (paused && !pendingStates.length) return;
-  const animating = state?.phase === "playing" || fx.length || shake || bankHits.length || banner?.until > now;
+  const animating = state?.phase === "playing" || fx.length || shake || bankHits.length || killTrails.length || banner?.until > now;
   if (replayMode ? replay?.playing : (animating || pendingStates.length)) requestDraw();
 }
 
@@ -1371,6 +1407,7 @@ function applyReplayFrame(reset) {
   }
   fx.length = 0;
   bankHits = [];
+  killTrails = [];
   banner = null;
   lastRoundEnd = null;
   lastMatchEnd = null;

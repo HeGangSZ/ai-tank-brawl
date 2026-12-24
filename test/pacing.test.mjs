@@ -12,13 +12,18 @@ const near = (a,b) => assert.ok(Math.abs(a-b) < 1e-6, a+" != "+b);
 test("默认值与 11 个面板步进一致，300px 交火一击必杀", () => {
   assert.equal(Object.keys(DEFAULT_TUNING).length, 11);
   assert.equal(DEFAULT_TUNING.timeLimit, 60);
+  assert.equal(DEFAULT_TUNING.speed, 240);
+  assert.equal(DEFAULT_TUNING.turnSpeed, 3.6);
+  assert.equal(DEFAULT_TUNING.turretSpeed, 4.4);
+  assert.equal(DEFAULT_TUNING.fireCooldown, 0.35);
+  assert.equal(DEFAULT_TUNING.bulletSpeed, 720);
   assert.equal("overtime" in DEFAULT_TUNING, false);
   assert.deepEqual(tuningValues(makeRules(DEFAULT_TUNING)), tuningValues(RULES));
   const game = new GameEngine({bots,walls:[vertical]});
   Object.assign(game.tanks[0], {x:400,y:300,angle:0});
   Object.assign(game.tanks[1], {x:700,y:300});
-  for (let i=0; i<180 && game.phase==="playing"; i++) game.step(1/60,[{fire:i===0}]);
-  assert.ok(game.roundTime > 0.45 && game.roundTime < 1.5);
+  for (let i=0; i<120 && game.phase==="playing"; i++) game.step(1/60,[{fire:i===0}]);
+  assert.ok(game.roundTime > 0.25 && game.roundTime < 0.8);
   assert.equal(game.lastRoundEnd.winnerId,"a");
 });
 
@@ -93,7 +98,7 @@ test("默认示例组固定 20 局无地图或协议异常，交火与反弹命�
   assert.equal(s.maps.valid,20);
   assert.equal(s.maps.fallback,0);
   assert.ok(s.movement.stillSecondsTotal < 0.1);
-  assert.ok(s.outcomes.roundTime.avg >= 4 && s.outcomes.roundTime.avg <= 10);
-  assert.ok(s.outcomes.roundTime.median >= 3.5 && s.anomalies.timeouts.length <= 2);
+  assert.ok(s.outcomes.roundTime.avg >= 1.5 && s.outcomes.roundTime.avg <= 10);
+  assert.ok(s.outcomes.roundTime.median >= 1.5 && s.anomalies.timeouts.length <= 2);
   assert.ok(s.shots.perRound >= 8 && s.shots.hitsAfterBounce >= 5);
 });

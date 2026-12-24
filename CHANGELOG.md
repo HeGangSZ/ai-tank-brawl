@@ -1,5 +1,19 @@
 # Changelog · AI Tank Brawl
 
+## 2.12.0 — 2026-12-24
+
+- Made the high-speed tier the default rules: tank speed 145→240, turnSpeed
+  2.3→3.6, turretSpeed 2.8→4.4, fireCooldown 0.55→0.35s, bulletSpeed
+  450→720. Time limit stays 60s with no overtime and kill-leader settlement.
+  Based on paired 500-game tiers: default avg 50.5s / 14.6% draws, high-speed
+  avg 38.0s / 7.4% draws (chosen for spectacle; model-gap tradeoff documented).
+- Spectator UI: added persistent kill trajectories for every kill (actual shot
+  and bounce points + hit point, shooter colour) and lengthened bounce/kill
+  trail linger from 1.15s to 1.7s (fade 0.7s), so viewers can see how a tank
+  was killed. Works in live matches; replay trajectory is unchanged.
+- Docs and tests updated for new speed defaults; selector unchanged (77
+  entries; default Codex v40/v39 + DeepSeek v56 + DeepSeek Codex V1).
+
 ## 2.11.4 — 2026-12-24
 
 - Renamed the Codex-guided collaboration entry from DeepSeek Codex V57 to

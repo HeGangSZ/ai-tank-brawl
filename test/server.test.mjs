@@ -77,7 +77,7 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   assert.equal((await state()).phase,"idle");
   assert.equal((await state()).settings.auto, true);
   assert.equal((await settings({rules:{speed:800}})).body.current.rules.speed,320);
-  assert.equal((await settings({rules:{speed:60},resetRules:true,fixedMap:true})).body.current.rules.speed,145);
+  assert.equal((await settings({rules:{speed:60},resetRules:true,fixedMap:true})).body.current.rules.speed,240);
   assert.equal((await settings({text:"a".repeat(65536)})).status,413);
   const stream = open("/api/stream","GET");
   t.after(() => stream.res.emit("close"));
@@ -162,7 +162,7 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   assert.equal((await send("/api/control",{action:"start"})).body.started,false);
   const changed = (await settings({rules:{speed:230,intermission:2.5}})).body;
   assert.equal(changed.current.mapSeed,0);
-  assert.equal(changed.current.rules.speed,145);
+  assert.equal(changed.current.rules.speed,240);
   assert.equal(changed.settings.pendingRules.speed,230);
   assert.equal(changed.current.rules.intermission,1.5);
   assert.equal(changed.settings.pendingRules.intermission,2.5);
