@@ -161,9 +161,7 @@ export class MatchLogger {
       }
     }
     const roundEnd = incomplete ? null : engine.lastRoundEnd;
-    const timing = engine.overtimeResult;
     const record = {
-      ...timing,
       schema: 1,
       matchId: this.matchId,
       round: log.round,
@@ -193,7 +191,6 @@ export class MatchLogger {
     const fileName = `round-${pad(log.round, 4)}${incomplete ? "-incomplete" : ""}.json`;
     this.#enqueue(() => writeFile(path.join(this.dir, fileName), JSON.stringify(record, null, 2) + "\n"));
     this.rounds.push({
-      ...timing,
       round: log.round, mapSeed: log.mapSeed, reason: roundEnd ? roundEnd.reason : "incomplete",
       winnerId: roundEnd ? roundEnd.winnerId : null, winnerName: roundEnd ? roundEnd.winnerName : null,
       roundTime: r2(engine.roundTime), wallCount: log.walls.length, events: log.events.length, file: fileName, incomplete: incomplete || undefined,

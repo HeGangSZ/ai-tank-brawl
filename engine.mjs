@@ -30,8 +30,7 @@ export const RULES = Object.freeze({
     range: 1600,         // 子弹总飞行距离上限（px），超出即消失
   }),
   round: Object.freeze({
-    timeLimit: 30,       // 常规时间（秒）
-    overtime: 15,        // 原场加时（秒），0 关闭
+    timeLimit: 60,       // 回合时限（秒）
     intermission: 1.5,     // s，回合间隔（自动连开倒计时）
   }),
   score: Object.freeze({
@@ -52,8 +51,7 @@ const TUNABLES = {
   maxHp:        { label: "坦克血量", unit: "",      min: 40,   max: 400, step: 10,   default: 100, target: "tank",   prop: "maxHp" },
   bounces:      { label: "反弹次数", unit: "次",    min: 0,    max: 6,   step: 1,    default: 3,   target: "bullet", prop: "bounces" },
   range:        { label: "子弹射程", unit: "px",    min: 200,  max: 2400, step: 50,  default: 1600, target: "bullet", prop: "range" },
-  timeLimit:    { label: "回合时限", unit: "秒",    min: 10,   max: 300, step: 5,    default: 30,  target: "round",  prop: "timeLimit" },
-  overtime:     { label: "加时赛",   unit: "秒",    min: 0,    max: 30,  step: 5,    default: 15,  target: "round",  prop: "overtime" },
+  timeLimit:    { label: "回合时限", unit: "秒",    min: 10,   max: 300, step: 5,    default: 60,  target: "round",  prop: "timeLimit" },
   intermission: { label: "连开间隔", unit: "秒",    min: 0.5,  max: 10,  step: 0.5,  default: 1.5, target: "round",  prop: "intermission" },
 };
 
@@ -221,6 +219,17 @@ function resolveTankAgainstWorld(t, radius, walls) {
   t.y = clamp(t.y, radius, ARENA.height - radius);
 }
 
+// 存活坦克中本回合击杀数唯一最高者获胜；并列或无人击杀返回 null（平局）。
+function leadingByRoundKills(alive) {
+  let best = -1, winner = null, tied = false;
+  for (const t of alive) {
+    const k = t.roundKills || 0;
+    if (k > best) { best = k; winner = t; tied = false; }
+    else if (k === best) tied = true;
+  }
+  return tied ? null : winner;
+}
+
 export class GameEngine {
   #pending = {};
 
@@ -241,6 +250,7 @@ export class GameEngine {
       hp: this.rules.tank.maxHp, maxHp: this.rules.tank.maxHp,
       alive: true, cooldown: 0,
       vx: 0, vy: 0,
+      roundKills: 0, roundHits: 0,
       cmd: { throttle: 0, turn: 0, turret: 0, fire: false },
     }));
     if (new Set(this.tanks.map(t => t.id)).size !== bots.length) throw new Error("机器人 id 重复");
@@ -254,7 +264,6 @@ export class GameEngine {
     this.time = 0;
     this.round = 0;
     this.roundTime = 0;
-    this.overtimeStartTick = null;
     this.phase = "idle"; // idle | playing | paused | intermission | waiting | finished
     this.pausedFrom = null;
     this.phaseTime = 0;
@@ -292,6 +301,7 @@ export class GameEngine {
       t.x = s.x; t.y = s.y; t.angle = normAngle(s.angle); t.turretAngle = 0;
       t.maxHp = this.rules.tank.maxHp; t.hp = t.maxHp; t.alive = true;
       t.cooldown = 0; t.vx = 0; t.vy = 0;
+      t.roundKills = 0; t.roundHits = 0;
       t.cmd = { throttle: 0, turn: 0, turret: 0, fire: false };
     }
   }
@@ -302,7 +312,6 @@ export class GameEngine {
     Object.assign(this, this.#pending);
     this.#pending = {};
     this.round += 1;
-    this.overtimeStartTick = null;
     this.phase = "playing";
     this.roundTime = 0;
     this.phaseTime = 0;
@@ -321,6 +330,7 @@ export class GameEngine {
       t.vx = 0; t.vy = 0;
       t.cmd = { throttle: 0, turn: 0, turret: 0, fire: false };
       t.roundHits = 0;
+      t.roundKills = 0;
       spawns.push({ id: t.id, x: t.x, y: t.y, angle: t.angle });
     }
     this.events.push({ type: "roundStart", round: this.round, mapSeed: this.mapSeed, spawns });
@@ -503,6 +513,7 @@ export class GameEngine {
             if (shooter) {
               shooter.kills += 1;
               shooter.score += R.score.kill;
+              this.tanks[b.ownerIndex].roundKills += 1;
             }
             this.events.push({ type: "kill", x: t.x, y: t.y, targetId: t.id, shooterId: b.owner, bulletId: b.id, bouncesUsed: R.bullet.bounces - b.bouncesLeft, color: t.color });
           }
@@ -532,48 +543,23 @@ export class GameEngine {
     const alive = this.tanks.filter((t) => t.alive);
     let winner = null;
     let reason = null;
+    let decidedBy = null;
     if (alive.length <= 1) {
-      if (alive.length === 1) { winner = alive[0]; reason = "elimination"; }
+      if (alive.length === 1) { winner = alive[0]; reason = "elimination"; decidedBy = "elimination"; }
       else reason = "draw";
     } else if (this.roundTime + 1e-9 >= R.round.timeLimit) {
-      const { timeLimit, overtime } = R.round;
-      if (overtime > 0 && this.overtimeStartTick === null) {
-        this.overtimeStartTick = this.tick + 1;
-        this.events.push({
-          type: "overtimeStart", round: this.round, tick: this.overtimeStartTick,
-          time: this.time + dt, roundTime: timeLimit, duration: overtime,
-        });
-      }
-      if (this.roundTime + 1e-9 >= timeLimit + overtime) reason = "timeout";
+      reason = "timeout";
+      winner = leadingByRoundKills(alive);
+      decidedBy = winner ? "kills" : null;
     }
 
-    if (reason) this.#finishRound(reason, winner);
+    if (reason) this.#finishRound(reason, winner, decidedBy);
 
     this.tick += 1;
     this.time += dt;
   }
 
-  get overtime() {
-    const { timeLimit, overtime: duration } = this.rules.round;
-    const active = this.overtimeStartTick !== null &&
-      (this.phase === "playing" || (this.phase === "paused" && this.pausedFrom === "playing"));
-    const remaining = active ? Math.min(duration, Math.max(0, timeLimit + duration - this.roundTime)) : 0;
-    return { enabled: duration > 0, active, duration, remaining: Number(remaining.toFixed(6)) };
-  }
-
-  get overtimeResult() {
-    const { timeLimit, overtime } = this.rules.round;
-    const started = this.overtimeStartTick !== null;
-    const elapsed = started ? Math.min(overtime, Math.max(0, this.roundTime - timeLimit)) : 0;
-    return {
-      overtime: started,
-      overtimeStartTick: this.overtimeStartTick,
-      overtimeDuration: overtime,
-      overtimeElapsed: Number(elapsed.toFixed(6)),
-    };
-  }
-
-  #finishRound(reason, winner) {
+  #finishRound(reason, winner, decidedBy = null) {
     const R = this.rules;
     if (winner) {
       this.stats[winner.id].roundsWon += 1;
@@ -583,8 +569,7 @@ export class GameEngine {
       for (const t of this.tanks) this.stats[t.id].roundsDrawn += 1;
     }
     const roundEndEvent = {
-      type: "roundEnd", round: this.round, reason,
-      ...this.overtimeResult,
+      type: "roundEnd", round: this.round, reason, decidedBy,
       winnerId: winner ? winner.id : null,
       winnerName: winner ? winner.name : null,
       winnerColor: winner ? winner.color : null,
@@ -603,14 +588,16 @@ export class GameEngine {
     }
   }
 
-  // 手动结束当前回合：只有剩 1 辆存活才判胜，否则判平局（不再按血量/命中挑胜者）。
+  // 手动结束当前回合：剩 1 辆存活直接获胜；多辆存活按存活者本回合击杀数唯一最高者获胜，并列或全灭平局。
   endRound(reason = "manual") {
     if (this.phase !== "playing") return false;
     this.events = [];
     const alive = this.tanks.filter((t) => t.alive);
     let winner = null;
-    if (alive.length === 1) winner = alive[0];
-    this.#finishRound(reason, winner);
+    let decidedBy = null;
+    if (alive.length === 1) { winner = alive[0]; decidedBy = "elimination"; }
+    else if (alive.length > 1) { winner = leadingByRoundKills(alive); decidedBy = winner ? "kills" : null; }
+    this.#finishRound(reason, winner, decidedBy);
     return true;
   }
 
@@ -638,8 +625,7 @@ export class GameEngine {
       round: this.round,
       phase: this.phase,
       roundTime: this.roundTime,
-      timeLeft: this.overtimeStartTick === null ? Math.max(0, R.round.timeLimit - this.roundTime) : 0,
-      overtime: this.overtime,
+      timeLeft: Math.max(0, R.round.timeLimit - this.roundTime),
       arena: { width: ARENA.width, height: ARENA.height },
       walls: this.walls,
       rules: clone(R),
@@ -668,7 +654,6 @@ export class GameEngine {
       pausedFrom: this.pausedFrom,
       timeLimit: R.round.timeLimit,
       timeLeft: r(Math.max(0, R.round.timeLimit - this.roundTime)),
-      overtime: this.overtime,
       arena: { width: ARENA.width, height: ARENA.height },
       walls: this.walls,
       rules: clone(R),

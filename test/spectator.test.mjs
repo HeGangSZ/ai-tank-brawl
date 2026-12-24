@@ -72,6 +72,8 @@ test("回放用对局绝对 tick 还原加时，旧记录维持超时平局", ()
   record.rules.round.overtime = 5;
   Object.assign(record.roundEnd, {overtime:true, overtimeStartTick:1300});
   assert.equal(timeoutLabel(record.roundEnd), "加时到点 · 平局");
+  assert.equal(timeoutLabel({ winnerId:"a", winnerName:"A", reason:"timeout" }), "超时 · 击杀最多获胜");
+  assert.equal(timeoutLabel({ overtime:true, winnerId:"a", winnerName:"A", reason:"timeout" }), "超时 · 击杀最多获胜");
   assert.equal(replayOvertime(record, 9.95, 700).active, false);
   assert.equal(replayOvertime(record, 10, 700).remaining, 5);
   assert.equal(replayOvertime(record, 12.5, 700).remaining, 2.5);

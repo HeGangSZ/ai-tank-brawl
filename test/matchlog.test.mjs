@@ -43,26 +43,41 @@ test("日志计入自然结算帧，手动结束不重复计时，重开不污�
   assert.equal(summary.stats.b.score,scores.b);
 });
 
-test("加时日志、回放边界帧与汇总使用同一个起始 tick", async () => {
+test("超时击杀判胜/并列日志、回放边界帧与汇总一致（无加时字段）", async () => {
   const bots = ["a","b"].map(id => ({id, name:id}));
-  const game = new GameEngine({bots, rules:{timeLimit:10, overtime:5}, roundLimit:1});
+  const game = new GameEngine({bots, rules:{timeLimit:10}, roundLimit:1});
   const log = new MatchLogger({bots, roundLimit:1});
   log.beginRound(game);
-  for (let i = 0; i < 900; i++) {
+  for (let i = 0; i < 600; i++) {
     game.step(1/60);
     log.ingest(game);
   }
   await log.close(game);
   const record = JSON.parse(await readFile(log.dir + "/round-0001.json"));
-  assert.deepEqual(record.events.filter(e => e.type === "overtimeStart").map(e => e.tick), [600]);
-  assert.equal(record.replay.frames[200].t, 10);
-  assert.equal(record.replay.frames.at(-1).t, 15);
-  for (const data of [record, record.roundEnd, log.rounds[0]]) {
-    assert.equal(data.overtime, true);
-    assert.equal(data.overtimeStartTick, 600);
-    assert.equal(data.overtimeDuration, 5);
-    assert.equal(data.overtimeElapsed, 5);
+  assert.equal(record.roundEnd.reason, "timeout");
+  assert.equal(record.roundEnd.winnerId, null);
+  assert.equal(record.roundEnd.decidedBy, null);
+  assert.equal(record.replay.frames.at(-1).t, 10);
+  assert.equal("overtime" in record, false);
+  assert.equal("overtime" in record.roundEnd, false);
+  assert.equal("overtime" in log.rounds[0], false);
+
+  const bots2 = ["a","b"].map(id => ({id, name:id}));
+  const game2 = new GameEngine({bots: bots2, rules:{timeLimit:10}, roundLimit:1});
+  const log2 = new MatchLogger({bots: bots2, roundLimit:1});
+  log2.beginRound(game2);
+  game2.tanks[0].roundKills = 2;
+  game2.tanks[1].roundKills = 1;
+  for (let i = 0; i < 600; i++) {
+    game2.step(1/60);
+    log2.ingest(game2);
   }
+  await log2.close(game2);
+  const rec2 = JSON.parse(await readFile(log2.dir + "/round-0001.json"));
+  assert.equal(rec2.roundEnd.reason, "timeout");
+  assert.equal(rec2.roundEnd.winnerId, "a");
+  assert.equal(rec2.roundEnd.decidedBy, "kills");
+  assert.equal(log2.rounds[0].winnerId, "a");
 });
 
 test("公平回放保留开局墙体、地图号和首帧，独立于后续切图", async () => {

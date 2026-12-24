@@ -125,13 +125,15 @@ test("CLI 拒绝缺值、未知选项、无效回合与冲突目标，JSON 错�
   }
 });
 
-test("低伤害评测允许完整 10+5 秒，不触发常规时限保护", async () => {
+test("低伤害评测按回合时限完整跑完 10 秒，不再有 overtime 字段", async () => {
   const report = await runBenchmark({module:"bots/hunter.mjs"}, {
     maps:[0], mode:"duel", opponents:["hunter"], timeoutMs:300,
-    rules:[{values:{timeLimit:10, overtime:5, maxHp:400, damage:5, fireCooldown:2}}],
+    rules:[{values:{timeLimit:10, maxHp:400, damage:5, fireCooldown:2}}],
   });
   assert.equal(report.ok, true);
-  assert.equal(report.rounds[0].ticks, 900);
-  assert.equal(report.rounds[0].overtimeElapsed, 5);
+  assert.equal(report.rounds[0].ticks, 600);
+  assert.equal(report.rounds[0].reason, "timeout");
+  assert.equal("overtime" in report.rounds[0], false);
+  assert.equal("overtimeElapsed" in report.rounds[0], false);
   assert.equal(report.overall.timeoutRounds, 1);
 });

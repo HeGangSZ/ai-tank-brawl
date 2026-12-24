@@ -184,6 +184,14 @@ function setCard(html, show) {
   overlayEl.classList.toggle("show", !!show);
 }
 
+function isKillDecided(re) {
+  if (!re) return false;
+  if (re.decidedBy) return re.decidedBy === "kills";
+  return re.reason === "timeout" && (re.winnerId != null || !!re.winnerName);
+}
+function winNote(re) {
+  return re && re.winnerName && isKillDecided(re) ? "击杀最多" : "";
+}
 function winnerTitle(roundEnd) {
   if (!roundEnd) return `<div class="ov-title">回合结束</div>`;
   if (roundEnd.winnerName) {
@@ -200,11 +208,11 @@ function updateOverlay() {
   if (replayMode && replay) {
     overtimeNotice.hidden = replay.pausedAt != null || !overtimeNotice.textContent;
     if (replay.pausedAt != null) {
-      setCard(`<div class="ov-title">回放已暂停</div><div class="ov-sub">${state.overtime.active ? overtimeClock() + " · " : ""}点击「继续回放」</div>`, true);
+      setCard(`<div class="ov-title">回放已暂停</div><div class="ov-sub">${state.overtime?.active ? overtimeClock() + " · " : ""}点击「继续回放」</div>`, true);
     } else if (replay.finished) {
       const rec = replay.record;
       setCard(
-        `<div class="ov-kicker">历史回放 · ROUND ${rec.round} 结束</div>${winnerTitle(rec.roundEnd)}<div class="ov-sub">${rec.roundEnd.reason === "timeout" ? "" : replayReasonLabel(rec) + " · "}${Number(rec.roundTime).toFixed(1)}s · 点击「返回实时」回到对局</div>`,
+        `<div class="ov-kicker">历史回放 · ROUND ${rec.round} 结束</div>${winnerTitle(rec.roundEnd)}<div class="ov-sub">${replayReasonLabel(rec)} · ${Number(rec.roundTime).toFixed(1)}s · 点击「返回实时」回到对局</div>`,
         true
       );
     } else {
@@ -227,15 +235,17 @@ function updateOverlay() {
     );
   } else if (phase === "intermission") {
     const roundEnd = state.lastRoundEnd || lastRoundEnd || null;
+    const why = winNote(roundEnd);
     setCard(
-      `<div class="ov-kicker">ROUND ${state.round} 结束</div>${winnerTitle(roundEnd)}<div class="ov-sub">下一回合 ${Math.max(0, state.phaseTime || 0).toFixed(1)}s</div>`,
+      `<div class="ov-kicker">ROUND ${state.round} 结束</div>${winnerTitle(roundEnd)}<div class="ov-sub">${why ? why + " · " : ""}下一回合 ${Math.max(0, state.phaseTime || 0).toFixed(1)}s</div>`,
       true
     );
   } else if (phase === "waiting") {
     const roundEnd = state.lastRoundEnd || lastRoundEnd || null;
     const ended = state.roundLimit > 0 && state.round >= state.roundLimit;
+    const why = winNote(roundEnd);
     setCard(
-      `<div class="ov-kicker">ROUND ${state.round} 结束</div>${winnerTitle(roundEnd)}<div class="ov-sub">等待开始 · 点击「${ended ? "重新开始" : "开始下一回合"}」</div>`,
+      `<div class="ov-kicker">ROUND ${state.round} 结束</div>${winnerTitle(roundEnd)}<div class="ov-sub">${why ? why + " · " : ""}等待开始 · 点击「${ended ? "重新开始" : "开始下一回合"}」</div>`,
       true
     );
   } else if (phase === "finished") {
@@ -278,9 +288,7 @@ function updateStatus() {
     if (state.phase === "idle") text = `● 待开始 · ${state.tanks.length} 辆坦克已就绪 · ${mode} · ${mapMode}`;
     else if (state.phase === "paused") text = "已暂停 · 按空格继续";
     else if (state.phase === "playing") {
-      const timing = state.overtime?.active ? overtimeClock()
-        : `常规 ${state.timeLimit} 秒` + (state.overtime?.enabled ? ` · 多车加时 ${state.overtime.duration} 秒` : "");
-      text = `● 实时对局 · ${state.tanks.filter(t => t.alive).length} 辆存活 · ${timing}`;
+      text = `● 实时对局 · ${state.tanks.filter(t => t.alive).length} 辆存活 · 回合 ${state.timeLimit} 秒 · 到点按存活击杀判胜`;
     } else if (state.phase === "intermission") text = `● 回合间隔 · 下一回合自动开始 · ${mode} · ${mapMode}`;
     else if (state.phase === "waiting") text = `● 等待开始下一回合 · ${mode} · ${mapMode}`;
     else if (state.phase === "finished") text = "■ 比赛结束 · 点击「重新开始」再打一场";
@@ -1216,16 +1224,26 @@ function renderScoreboard(prev) {
   ranked.forEach((t, i) => scoreRows.set(t.id, scoreboardEl.children[i]));
 }
 
-const REASON_LABELS = { elimination: "淘汰", draw: "平局", manual: "手动结束 · 平局" };
-function replayReasonLabel(rec) {
-  const re = rec && rec.roundEnd || {};
+const REASON_LABELS = { elimination: "淘汰", draw: "平局" };
+function endReasonLabel(re) {
+  if (!re) return "平局";
   if (re.reason === "timeout") return timeoutLabel(re);
+  if (re.reason === "manual") {
+    if (!re.winnerId && !re.winnerName) return "手动结束 · 平局";
+    return "手动结束 · " + (isKillDecided(re) ? "击杀最多获胜" : "最后存活");
+  }
   return REASON_LABELS[re.reason] || re.reason || "平局";
 }
+function replayReasonLabel(rec) {
+  return endReasonLabel(rec && rec.roundEnd);
+}
 function replayEntryLabel(entry) {
-  if (entry.winnerName) return `${entry.winnerName} 胜`;
-  if (entry.reason === "timeout") return timeoutLabel(entry);
-  return REASON_LABELS[entry.reason] || "平局";
+  if (entry.winnerName) {
+    if (entry.reason === "timeout") return `${entry.winnerName} 胜 · ${timeoutLabel(entry)}`;
+    if (entry.reason === "manual") return `${entry.winnerName} 胜 · 手动结束 · ${isKillDecided(entry) ? "击杀最多" : "最后存活"}`;
+    return `${entry.winnerName} 胜`;
+  }
+  return endReasonLabel(entry);
 }
 function setReplayNote(text, hidden = false) {
   if (!replayNoticeEl) return;

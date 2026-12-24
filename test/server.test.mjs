@@ -108,7 +108,7 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
     }
     assert.equal((await control("pause")).changed, false);
     assert.equal((await control("resume")).changed, false);
-    await settings({auto:true, fixedMap:true, rules:{timeLimit:10, overtime:5, damage:5, maxHp:400, intermission:1}});
+    await settings({auto:true, fixedMap:true, rules:{timeLimit:10, damage:5, maxHp:400, intermission:1}});
     await control("start");
     await until(s => s.bullets.length && s.tanks.some(t => t.cooldown > 0), 8000);
     assert.equal((await control("pause")).changed, true);
@@ -125,20 +125,18 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
     assert.equal((await control("resume")).changed, false);
     const resumed = await until(s => s.tick > frozen.tick, 1500);
     assert.ok(resumed.roundTime < frozen.roundTime + 0.5);
-    const extra = await until(s => s.overtime.active, 20000);
-    assert.equal(extra.timeLeft, 0);
-    assert.equal(extra.rules.round.overtime, 5);
-    assert.match(stream.res.data, /"overtimeStart"/);
     await control("pause");
     const paused = await state();
-    assert.equal(paused.overtime.active, true);
+    assert.equal(paused.phase, "paused");
+    assert.equal(paused.pausedFrom, "playing");
     await sleep(120);
     assert.deepEqual(await state(), paused);
     await control("resume");
     const end = await until(s => s.phase === "intermission", 15000);
-    assert.equal(end.lastRoundEnd.overtimeElapsed, 5);
-    assert.equal(end.roundTime, 15);
+    assert.ok(Math.abs(end.roundTime - 10) < 0.2);
     assert.equal(end.lastRoundEnd.reason, "timeout");
+    assert.equal("overtime" in end.lastRoundEnd, false);
+    assert.equal(end.rules.round.overtime, undefined);
     assert.equal((await control("pause")).changed, true);
     const interval = await state();
     assert.equal(interval.pausedFrom, "intermission");

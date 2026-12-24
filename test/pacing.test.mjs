@@ -9,8 +9,10 @@ const bots = [{id:"a"}, {id:"b"}];
 const vertical = {x1:300, y1:100, x2:300, y2:600, t:16};
 const near = (a,b) => assert.ok(Math.abs(a-b) < 1e-6, a+" != "+b);
 
-test("默认值与 12 个面板步进一致，300px 交火一击必杀", () => {
-  assert.equal(Object.keys(DEFAULT_TUNING).length, 12);
+test("默认值与 11 个面板步进一致，300px 交火一击必杀", () => {
+  assert.equal(Object.keys(DEFAULT_TUNING).length, 11);
+  assert.equal(DEFAULT_TUNING.timeLimit, 60);
+  assert.equal("overtime" in DEFAULT_TUNING, false);
   assert.deepEqual(tuningValues(makeRules(DEFAULT_TUNING)), tuningValues(RULES));
   const game = new GameEngine({bots,walls:[vertical]});
   Object.assign(game.tanks[0], {x:400,y:300,angle:0});

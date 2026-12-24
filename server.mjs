@@ -444,6 +444,7 @@ async function listHistory(limit = 40) {
         mapSeed: r.mapSeed,
         fairMap: r.fairMap === true,
         reason: r.roundEnd.reason,
+        decidedBy: r.roundEnd.decidedBy ?? (r.roundEnd.winnerId != null ? (r.roundEnd.reason === "manual" ? "elimination" : r.roundEnd.reason === "timeout" ? "kills" : null) : null),
         overtime: r.roundEnd.overtime ?? false,
         overtimeDuration: r.roundEnd.overtimeDuration ?? 0,
         overtimeElapsed: r.roundEnd.overtimeElapsed ?? 0,

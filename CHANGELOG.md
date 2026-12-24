@@ -1,5 +1,18 @@
 # Changelog · AI Tank Brawl
 
+## 2.11.0 — 2026-12-24
+
+- Default round limit is now 60 seconds; the overtime setting and mechanic are
+  removed (11 tunables, no `overtime` rule key).
+- Multi-survivor settlement now compares surviving tanks' kills in the current
+  round: a unique highest kill count wins; ties (including zero kills) and a
+  total wipeout remain draws. Eliminating to the last survivor is unchanged;
+  manual round end follows the same kill rule. On-shot models are not retrained
+  and their in-round behavior is untouched.
+- `roundEnd` now carries `decidedBy` (`elimination` / `kills` / `null`). Old
+  replays with recorded overtime fields still render; new games have none.
+- Benchmarks guard by round limit only and no longer emit overtime fields.
+
 ## 2.10.0 — 2026-12-24
 
 - Added optional fair maps with quarter-turn and mirror symmetry. All 2–8

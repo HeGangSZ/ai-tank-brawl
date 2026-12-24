@@ -67,5 +67,6 @@ export function replayOvertime(record, seconds, startTick) {
 }
 
 export function timeoutLabel(result) {
-  return result.overtime ? "加时到点 · 平局" : "超时 · 平局";
+  if (result?.winnerId != null || result?.winnerName) return "超时 · 击杀最多获胜";
+  return result?.overtime ? "加时到点 · 平局" : "超时 · 平局";
 }
