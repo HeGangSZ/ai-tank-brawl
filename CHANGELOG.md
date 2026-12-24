@@ -1,5 +1,15 @@
 # Changelog · AI Tank Brawl
 
+## 2.4.0 — 2026-12-24
+
+- DeepSeek third iteration: **20 new archived versions v35–v54**, each clearing
+  the same fixed 252-round gate; **DeepSeek · v54** becomes DeepSeek champion.
+- On a held-out 16-map validation v54 improved over v37 (1v1 win rate
+  37.5% → 40.6%, FFA rating 40.6 → 44.9) but still trails **Codex · v38**
+  (1v1 59.4%, FFA rating 46.2), which remains the overall champion.
+- Selectable models: **72 entries** (6 active + 66 archives). Default lineup:
+  DeepSeek · v54 / Codex · v38 / Codex · v34 / Codex · v28.
+
 ## 2.3.0 — 2026-12-24
 
 - Renamed the game **AI Tank Brawl / AI 坦克大乱斗** and rewrote both READMEs

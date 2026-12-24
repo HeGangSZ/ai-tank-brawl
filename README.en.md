@@ -49,7 +49,7 @@ node server.mjs
 
 ## Add your own AI tank
 
-Choose from **52 entries**. The 48 available through v34 cover 6 active strategies and 42 archived versions. Codex v35–v38 add four more archives. Search for `mini` to pit Hunter, Sniper, Flanker and Dodger against each other before taking them on yourself.
+Choose from **72 entries**: 6 active strategies plus 66 archived versions (41 DeepSeek v14–v54 and 25 Codex v14–v38). **Codex · v38** is still the strongest overall; DeepSeek used its full 20-version budget to reach **DeepSeek · v54**, but the independent validation still falls short of v38 ([DeepSeek round 3 log](docs/iterations/deepseek-round3.md)). Search for `mini` to pit Hunter, Sniper, Flanker and Dodger against each other before taking them on yourself.
 
 1. Copy the [playable template](bots/_template.mjs) and change `meta.name` and the color.
 

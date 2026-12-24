@@ -4,7 +4,7 @@
   "rule": "champion = 每模型最新且最强的版本；auto = 两模型冠军 + 随机 2 个旧版本",
   "models": {
     "DeepSeek": {
-      "champion": "deepseek-v34.mjs"
+      "champion": "deepseek-v54.mjs"
     },
     "Codex": {
       "champion": "codex-v38.mjs"
@@ -62,7 +62,7 @@
     "deepseek-v22.mjs": {
       "model": "DeepSeek",
       "version": 22,
-      "rating": 85.0,
+      "rating": 85,
       "file": "bots/versions/deepseek-v22.mjs"
     },
     "deepseek-v23.mjs": {
@@ -290,6 +290,146 @@
       "rating": 82.3,
       "file": "bots/versions/codex-v38.mjs",
       "note": "900×900 第三轮，73 局混合强敌，评分口径见 docs/iterations/codex-round3.md"
+    },
+    "deepseek-v35.mjs": {
+      "model": "DeepSeek",
+      "version": 35,
+      "rating": 43.3,
+      "file": "bots/versions/deepseek-v35.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌），口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v36.mjs": {
+      "model": "DeepSeek",
+      "version": 36,
+      "rating": 44.6,
+      "file": "bots/versions/deepseek-v36.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌），口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v37.mjs": {
+      "model": "DeepSeek",
+      "version": 37,
+      "rating": 45.7,
+      "file": "bots/versions/deepseek-v37.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌），口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v38.mjs": {
+      "model": "DeepSeek",
+      "version": 38,
+      "rating": 50.6,
+      "file": "bots/versions/deepseek-v38.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v39.mjs": {
+      "model": "DeepSeek",
+      "version": 39,
+      "rating": 51.6,
+      "file": "bots/versions/deepseek-v39.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v40.mjs": {
+      "model": "DeepSeek",
+      "version": 40,
+      "rating": 53.2,
+      "file": "bots/versions/deepseek-v40.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v41.mjs": {
+      "model": "DeepSeek",
+      "version": 41,
+      "rating": 54,
+      "file": "bots/versions/deepseek-v41.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v42.mjs": {
+      "model": "DeepSeek",
+      "version": 42,
+      "rating": 55.4,
+      "file": "bots/versions/deepseek-v42.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v43.mjs": {
+      "model": "DeepSeek",
+      "version": 43,
+      "rating": 55.8,
+      "file": "bots/versions/deepseek-v43.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v44.mjs": {
+      "model": "DeepSeek",
+      "version": 44,
+      "rating": 56.1,
+      "file": "bots/versions/deepseek-v44.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v45.mjs": {
+      "model": "DeepSeek",
+      "version": 45,
+      "rating": 56.9,
+      "file": "bots/versions/deepseek-v45.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v46.mjs": {
+      "model": "DeepSeek",
+      "version": 46,
+      "rating": 57.9,
+      "file": "bots/versions/deepseek-v46.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v47.mjs": {
+      "model": "DeepSeek",
+      "version": 47,
+      "rating": 58.4,
+      "file": "bots/versions/deepseek-v47.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v48.mjs": {
+      "model": "DeepSeek",
+      "version": 48,
+      "rating": 58.5926,
+      "file": "bots/versions/deepseek-v48.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v49.mjs": {
+      "model": "DeepSeek",
+      "version": 49,
+      "rating": 58.5931,
+      "file": "bots/versions/deepseek-v49.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v50.mjs": {
+      "model": "DeepSeek",
+      "version": 50,
+      "rating": 58.7103,
+      "file": "bots/versions/deepseek-v50.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v51.mjs": {
+      "model": "DeepSeek",
+      "version": 51,
+      "rating": 58.823,
+      "file": "bots/versions/deepseek-v51.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v52.mjs": {
+      "model": "DeepSeek",
+      "version": 52,
+      "rating": 58.9167,
+      "file": "bots/versions/deepseek-v52.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v53.mjs": {
+      "model": "DeepSeek",
+      "version": 53,
+      "rating": 59.1788,
+      "file": "bots/versions/deepseek-v53.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
+    },
+    "deepseek-v54.mjs": {
+      "model": "DeepSeek",
+      "version": 54,
+      "rating": 59.5295,
+      "file": "bots/versions/deepseek-v54.mjs",
+      "note": "900×900 第三轮，252 局固定门禁（12 图×3 规则×双向单挑 3 强敌 + 混战 3 强敌）；v48 起为门禁原始分，口径见 docs/iterations/deepseek-round3.md"
     }
   }
 }

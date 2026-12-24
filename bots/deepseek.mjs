@@ -1,10 +1,10 @@
 import { clamp, diff, dist, leadAngle, hasLOS, turretWorld, rayDist, wallAvoid, norm, nearestOnSegment, segmentDistance } from "./lib/kit.mjs";
 
 export const meta = {
-  name: "DeepSeek · v34",
+  name: "DeepSeek · v54",
   color: "#3b82f6",
   author: "DeepSeek",
-  description: "无差拍炮塔与冷却精准开火；120Hz/2.4s 含反弹预警；拉近交战（默认/重弹近身、快节奏 220px）缩短敌方反应时间；混战 90px 目标粘性；密墙绕行 + 无视线墙面反射球。",
+  description: "在 v53 基础上：混战接近/驻车阈值 180→181，微调多敌交战时机；门禁原始分 59.5295（v53 59.1788）。",
 };
 
 export function init() {
@@ -12,6 +12,14 @@ export function init() {
 }
 
 const idle = () => ({ throttle: 0, turn: 0, turret: 0, fire: false });
+
+function rngNext(mem) {
+  const s = (mem.rng = (mem.rng + 0x6d2b79f5) >>> 0);
+  let t = Math.imul(s ^ (s >>> 15), s | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
 
 // 预测敌弹未来轨迹：按引擎同样的边界/胶囊墙镜面反弹模拟，忽略自己的子弹
 function predictBullets(obs, me, horizon = 0.95) {
@@ -82,6 +90,114 @@ function pathSafety(me, paths, heading, speed, radius, br, horizon = 0.95) {
     }
   }
   return { minClear, hitT };
+}
+
+// 轨迹级闪避：按真实车体转向/油门/撞墙推出来袭弹道下的最小净空
+function rolloutMove(me, turnCmd, throttleCmd, obs, horizon, paths, br, turnMax) {
+  let x = me.x, y = me.y, angle = me.angle;
+  const dt = 1 / 30;
+  const n = Math.ceil(horizon / dt);
+  const speed = me.speed ?? (obs.rules?.tank?.speed ?? 145);
+  const rev = obs.rules?.tank?.reverseFactor ?? 0.65;
+  const radius = me.radius ?? 16;
+  let minClear = Infinity, hitT = Infinity, wall = 0;
+  for (let i = 1; i <= n; i++) {
+    const t = i * dt;
+    angle = norm(angle + turnCmd * turnMax * dt);
+    const v = throttleCmd >= 0 ? throttleCmd * speed : throttleCmd * speed * rev;
+    x += Math.cos(angle) * v * dt; y += Math.sin(angle) * v * dt;
+    const bx = x, by = y;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const w of obs.walls) {
+        const q = nearestOnSegment(x, y, w.x1, w.y1, w.x2, w.y2);
+        let dx = x - q.x, dy = y - q.y;
+        let d = Math.hypot(dx, dy);
+        const minDist = radius + w.t / 2;
+        if (d >= minDist) continue;
+        if (d > 1e-9) { dx /= d; dy /= d; }
+        else {
+          const ex = w.x2 - w.x1, ey = w.y2 - w.y1, el = Math.hypot(ex, ey) || 1;
+          dx = -ey / el; dy = ex / el;
+        }
+        x = q.x + dx * minDist; y = q.y + dy * minDist;
+      }
+    }
+    x = clamp(x, radius, obs.arena.width - radius); y = clamp(y, radius, obs.arena.height - radius);
+    wall += Math.hypot(x - bx, y - by);
+    const idx = Math.round(t * 120) - 1;
+    if (idx < 0) continue;
+    for (const pts of paths) {
+      if (idx >= pts.length) continue;
+      const b = pts[idx];
+      const c = Math.hypot(x - b.x, y - b.y) - radius - br;
+      if (c < minClear) minClear = c;
+      if (c < 0 && hitT === Infinity) hitT = t;
+    }
+  }
+  return { minClear, hitT, wall };
+}
+
+function ballisticPath(obs, x, y, vx, vy, bouncesLeft, traveled0, range, horizon, br) {
+  const dt = 1 / 120;
+  const pts = [];
+  let traveled = traveled0;
+  const speed = Math.hypot(vx, vy) || 1;
+  const steps = Math.ceil(horizon / dt);
+  for (let i = 0; i < steps; i++) {
+    x += vx * dt; y += vy * dt; traveled += speed * dt;
+    if (traveled >= range) break;
+    let dead = false, edge = false;
+    if (x < br) { x = br; vx = Math.abs(vx); edge = true; }
+    else if (x > obs.arena.width - br) { x = obs.arena.width - br; vx = -Math.abs(vx); edge = true; }
+    if (y < br) { y = br; vy = Math.abs(vy); edge = true; }
+    else if (y > obs.arena.height - br) { y = obs.arena.height - br; vy = -Math.abs(vy); edge = true; }
+    if (edge) { if (bouncesLeft > 0) bouncesLeft--; else break; }
+    for (const w of obs.walls) {
+      const q = nearestOnSegment(x, y, w.x1, w.y1, w.x2, w.y2);
+      let dx = x - q.x, dy = y - q.y;
+      let d = Math.hypot(dx, dy);
+      const minD = br + w.t / 2;
+      if (d > minD) continue;
+      if (d < 1e-9) {
+        const ex = w.x2 - w.x1, ey = w.y2 - w.y1, el = Math.hypot(ex, ey) || 1;
+        dx = -ey / el; dy = ex / el; d = 1;
+      }
+      const nx = dx / d, ny = dy / d;
+      if (bouncesLeft > 0) {
+        x = q.x + nx * (minD + 0.05); y = q.y + ny * (minD + 0.05);
+        const dot = vx * nx + vy * ny; vx -= 2 * dot * nx; vy -= 2 * dot * ny;
+        bouncesLeft--;
+      } else dead = true;
+      break;
+    }
+    if (dead) break;
+    pts.push({ t: (i + 1) * dt, x, y });
+  }
+  return pts;
+}
+
+// 预测“敌方下一发”：己方按当前速度走时，敌方炮塔已对准提前量且冷却就绪 → 生成幽灵弹道
+function ghostPaths(obs, me, bulletSpeed, horizon, mem) {
+  const out = [];
+  const cooldown = obs.rules?.tank?.fireCooldown ?? 0.55;
+  const maxB = obs.rules?.bullet?.bounces ?? 3;
+  const range = obs.rules?.bullet?.range ?? 1600;
+  const br = obs.rules?.bullet?.radius ?? 4.5;
+  for (const e of obs.enemies) {
+    if (!e.alive) continue;
+    const d = Math.hypot(me.x - e.x, me.y - e.y);
+    if (d > 700) continue;
+    const last = mem.lastShotAt?.[e.id];
+    if (last != null && obs.time < last + cooldown - 0.04) continue;
+    const aim = leadAngle(e, me, bulletSpeed);
+    if (Math.abs(diff(e.turretWorld, aim)) > 0.34) continue;
+    if (!hasLOS(obs.walls, e.x, e.y, me.x, me.y, 4)) continue;
+    const mx = e.x + Math.cos(aim) * ((e.radius ?? 16) + 6);
+    const my = e.y + Math.sin(aim) * ((e.radius ?? 16) + 6);
+    const pts = ballisticPath(obs, mx, my, Math.cos(aim) * bulletSpeed, Math.sin(aim) * bulletSpeed, maxB, 0, range, horizon, br);
+    if (pts.length) out.push(pts);
+  }
+  return out;
 }
 
 // 仅检查除 skipWall 外的墙体遮挡（反弹点就在 skipWall 表面，必须忽略它自身）
@@ -180,6 +296,18 @@ export function think(obs, mem) {
   const enemies = obs.enemies.filter((e) => e.alive);
   if (!enemies.length) return idle();
 
+  if (mem.lastRound !== obs.round) {
+    mem.lastRound = obs.round;
+    mem.seen = new Set(); mem.lastShotAt = {};
+    mem.rng = (((obs.mapSeed ?? 0) * 2654435761) ^ ((obs.round ?? 1) * 40503) ^ 0x9e3779b9) >>> 0;
+  }
+  for (const b of obs.bullets) {
+    if (!mem.seen.has(b.id)) {
+      mem.seen.add(b.id);
+      if (b.owner !== me.id) { mem.lastShotAt = mem.lastShotAt || {}; mem.lastShotAt[b.owner] = obs.time; }
+    }
+  }
+
   const bulletSpeed = obs.rules?.bullet?.speed ?? 480;
   const hitDmg = obs.rules?.bullet?.damage ?? 100;
   const maxHp = obs.rules?.tank?.maxHp ?? 100;
@@ -193,7 +321,8 @@ export function think(obs, mem) {
   for (const e of enemies) {
     const d0 = dist(me, e);
     const los0 = hasLOS(obs.walls, me.x, me.y, e.x, e.y, 4);
-    const score = d0 + (los0 ? 0 : 320) + e.hp * (multiHit ? 2.0 : 1.2) - (enemies.length > 1 && e.id === mem.lastEnemyId ? 90 : 0);
+    const aimAtMe = Math.abs(diff(e.turretWorld, Math.atan2(me.y - e.y, me.x - e.x))) < 0.3;
+    const score = d0 + (los0 ? 0 : 320) + e.hp * (multiHit ? 3.0 : 1.2) - (enemies.length > 1 && e.id === mem.lastEnemyId ? 77 : 0) + (enemies.length > 1 && aimAtMe ? 80 : 0);
     if (score < best) { best = score; target = e; }
   }
   if (target && target.id !== mem.lastEnemyId) {
@@ -223,53 +352,42 @@ export function think(obs, mem) {
   }
 
   if (obs.time >= mem.strafeAt) {
-    mem.strafeAt = obs.time + 1.0 + Math.random() * 0.5;
-    if (los) mem.flip = Math.random() < 0.5 ? 1 : -1;
+    mem.strafeAt = obs.time + 1.0 + rngNext(mem) * 0.5;
+    if (los) mem.flip = rngNext(mem) < 0.5 ? 1 : -1;
     else mem.flip = -mem.flip;
   }
   heading = wallAvoid(obs.walls, obs.arena, me, heading, 95).heading;
   let turn = clamp(diff(me.angle, heading) * K_TURN / turnMax);
 
-  // 来袭子弹（含反弹）：若按当前方向会中弹，则对 16 个方向打分选最安全走位
+  // 来袭子弹（含反弹）：用真实车体动力学 rollout 在 0.9~1.3s 内挑选净空最大的动作
   const speed = me.speed ?? (obs.rules?.tank?.speed ?? 175);
-  const dangerHorizon = Math.min(2.4, Math.max(1.6, 380 / Math.max(60, bulletSpeed)));
+  const dangerHorizon = Math.min(2.0, Math.max(0.6, 0.4 + 300 / Math.max(60, bulletSpeed)));
   const { paths, br } = predictBullets(obs, me, dangerHorizon);
-  const pathDanger = paths.length ? pathSafety(me, paths, me.angle, speed, me.radius, br, dangerHorizon) : { minClear: Infinity, hitT: Infinity };
-  const threat = pathDanger.hitT < dangerHorizon;
-  if (threat) {
-    let bestS = -Infinity;
-    let bestH = me.angle;
-    let bestMove = true;
-    for (let k = -1; k < 16; k++) {
-      const moving = k >= 0;
-      const h = moving ? norm((k / 16) * Math.PI * 2) : me.angle;
-      const safe = pathSafety(me, paths, moving ? h : null, speed, me.radius, br, dangerHorizon);
-      const clearAhead = moving ? rayDist(obs.walls, obs.arena, me.x, me.y, h, 80) : 0;
-      const x2 = me.x + (moving ? Math.cos(h) * speed * 0.3 : 0);
-      const y2 = me.y + (moving ? Math.sin(h) * speed * 0.3 : 0);
-      const border = Math.min(x2, obs.arena.width - x2, y2, obs.arena.height - y2);
-      let s = Math.min(safe.minClear, 55) * 3.2;
-      if (safe.minClear < 2) s -= 260;
-      if (safe.hitT < 0.35) s -= (0.35 - safe.hitT) * 320;
-      s += Math.min(clearAhead, 65) * 0.55;
-      if (clearAhead < 34) s -= (34 - clearAhead) * 5;
-      if (border < 40) s -= (40 - border) * 2.5;
-      s += Math.cos(diff(h, heading)) * 3.5;
-      s -= Math.abs(diff(me.angle, h)) * 1.6;
-      if (!moving) s -= 4;
-      if (s > bestS) { bestS = s; bestH = h; bestMove = moving; }
-    }
-    heading = bestH;
-    if (!bestMove) {
-      throttle = 0; turn = 0;
-    } else if (Math.abs(diff(me.angle, heading)) > 2.2) {
-      turn = clamp(diff(me.angle, heading + Math.PI) * K_TURN / turnMax);
-      throttle = -0.95;
-    } else {
-      turn = clamp(diff(me.angle, heading) * (K_TURN + 0.8) / turnMax);
-      throttle = 1;
+  const rollHorizon = Math.min(2.0, Math.max(0.45, 0.35 + 300 / Math.max(60, bulletSpeed)));
+  const ghosts = ghostPaths(obs, me, bulletSpeed, rollHorizon, mem);
+  const allPaths = ghosts.length ? paths.concat(ghosts) : paths;
+  let threat = false;
+  if (allPaths.length) {
+    const navRes = rolloutMove(me, turn, throttle, obs, rollHorizon, allPaths, br, turnMax);
+    if (navRes.hitT < Infinity || navRes.minClear < 6) {
+      threat = true;
+      const navTurn = turn, navThrottle = throttle;
+      let bestS = -Infinity, bestT = navTurn, bestTh = navThrottle;
+      for (const tc of [-1, -0.6, -0.3, 0, 0.3, 0.6, 1]) {
+        for (const th of [1, 0.4, -1, 0]) {
+          const r = rolloutMove(me, tc, th, obs, rollHorizon, allPaths, br, turnMax);
+          const navCost = Math.abs(tc - navTurn) * 2 + Math.abs(th - navThrottle) * 1.5;
+          let s;
+          if (r.hitT === Infinity) s = 100 + Math.min(r.minClear, 30) * 2 - r.wall * 1.5 - navCost;
+          else s = -1000 + r.hitT * 400 + Math.min(r.minClear, 0) * 5 - r.wall * 1.5 - navCost;
+          if (s > bestS) { bestS = s; bestT = tc; bestTh = th; }
+        }
+      }
+      turn = clamp(bestT); throttle = clamp(bestTh);
     }
   }
+
+  if (!threat && (bulletSpeed < 250 || (enemies.length > 1 && (d <= 181 || !los)))) { throttle = 0; turn = 0; }
 
   // 贴墙/卡住处理
   if (!threat) {
@@ -295,7 +413,8 @@ export function think(obs, mem) {
 
   // 瞄准与开火：有直射视线可打时也可穿插墙面一次反射的反弹球；无直射时只能反弹球
   const bulletRadius = obs.rules?.bullet?.radius ?? 4.5;
-  const directAim = norm(toTarget + diff(toTarget, leadAngle(me, target, bulletSpeed)) * 0.85);
+  const leadGain = bulletSpeed < 250 ? 0.85 : bulletSpeed < 440 ? 0.0 : 0.65;
+  const directAim = norm(toTarget + diff(toTarget, leadAngle(me, target, bulletSpeed)) * leadGain);
   const aimClearDirect = los && hasLOS(obs.walls, me.x, me.y, me.x + Math.cos(directAim) * Math.max(0, d - 18), me.y + Math.sin(directAim) * Math.max(0, d - 18), 4);
   const directOk = los && aimClearDirect;
   const bank = findBankShot(obs, me, target, bulletSpeed, bulletRadius);
@@ -309,9 +428,9 @@ export function think(obs, mem) {
   const turretStep = turretMax * dtFrame;
   const turretCmd = clamp((aimErr - bodyTurnNow) / turretStep);
   const postErr = aimErr - bodyTurnNow - turretCmd * turretStep;
-  let errLimit = d < 160 ? 0.05 : d < 300 ? 0.032 : d < 450 ? 0.022 : 0.016;
+  let errLimit = 0.4;
   if (useBank) errLimit *= 0.7; // 反弹球路径更长，要求更精准
-  const maxFireDist = bulletSpeed < 440 ? 460 * mapScale : 620;
+  const maxFireDist = bulletSpeed < 250 ? 790 * mapScale : bulletSpeed < 440 ? 460 * mapScale : 502;
   const canShoot = useBank || useDirect;
   const fire = canShoot && Math.abs(postErr) < errLimit && (useBank ? bank.total <= maxFireDist * 1.2 : d < maxFireDist) && me.cooldown <= dtFrame + 1e-6;
 
