@@ -1,5 +1,31 @@
 # Changelog · AI Tank Brawl
 
+## 2.14.0 — 2026-12-25
+
+- Replaced the 2.13 max-fire/max-shell "fast-cadence" defaults with a
+  balanced middle tier: tank speed 190→200, turnSpeed 3.2→3.3, fireCooldown
+  0.15→0.25s, bulletSpeed 900→850; turretSpeed stays 4.4. Time limit stays
+  60s with no overtime and kill-leader settlement.
+- Why: 2.13 compressed every default-four model into a bullet-spam band
+  (win-rate SD 6.1pt in 400 games, pure DeepSeek v56 jumping 8.5→17.0% and
+  rounds averaging 9.7s with 9.19 shots/s). The 2.14 tier keeps the
+  anti-drag gain without maxing either dial: shots/s 5.84 (2.12) → 6.31
+  (2.14) → 9.19 (2.13); average round 39.1s → 21.4s → 9.7s.
+- 400 paired default-four games (seeds 1700001–1700075 × 4 rotations plus
+  held-out 1800001–1800025 × 4) vs 2.12: hit rate 1.19%→2.16%, hits per
+  round 2.71→2.91, average longest no-hit gap 27.8s→16.0s, rounds with a
+  ≥30s no-hit gap 45.3%→16.5%, elimination endings 72.8%→92.3%, timeouts
+  27.3%→7.8%, draws 7.5%→1.5%.
+- Strategy preservation in the same 400 games: finish order stays Codex v40
+  > Codex v39 > DeepSeek Codex V1 > DeepSeek v56 in both 2.12 and 2.14.
+  Win rates 2.12 vs 2.14: v40 36.0→45.5%, v39 31.5→31.8%, V1 16.5→13.0%,
+  v56 8.5→8.3%; win-rate SD 11.1→14.9pt (2.13: 6.1pt), top-two share
+  67.5→77.3% (2.13: 61.3%). V1 stays ahead of pure v56, so the 2.13 bullet
+  lottery effect is not reintroduced. K/D 2.12 vs 2.14: v40 1.56→1.86,
+  v39 1.37→1.07, V1 0.71→0.66, v56 0.69→0.77.
+- Only default tuning plus matching tests/docs/panel fallbacks changed; no
+  engine mechanics, bots, maps or lineup changes.
+
 ## 2.13.0 — 2026-12-24
 
 - Made the fast-cadence / lower-speed tier the default rules: tank speed
