@@ -53,7 +53,7 @@ node server.mjs
 
 ## 怎么加一辆自己的 AI 坦克
 
-现有 **77 个可选条目**，包括 6 个现役和 71 个归档版本（DeepSeek v14–v56 共 43 个、Codex v14–v40 共 27 个，另有 1 个 Codex 指导协作版 **DeepSeek Codex V57**）。**Codex · v40** 在[第四轮对照](docs/iterations/codex-round4.md)中表现最强；纯 DeepSeek 冠军为 [**DeepSeek · v56**](docs/iterations/deepseek-round4.md)。[DeepSeek Codex V57](docs/iterations/deepseek-codex-v57.md) 是基于 v56 接受 Codex 指导产生的协作版，单独列出、不计入 DeepSeek 版本线；它在 v2.11.0 新规则公平图 4 车强场独立 500 局中得分率 28.1% vs v56 20.7%（配对差 +7.4pt，95%CI [2.2,12.4]），但尚未打赢 Codex v40。可以先搜 `mini`，让猎手、狙击、包抄、游走打一场，再带自己的坦克来挑战。
+现有 **77 个可选条目**，包括 6 个现役和 71 个归档版本（DeepSeek v14–v56 共 43 个、Codex v14–v40 共 27 个，另有 1 个 Codex 指导协作版 **DeepSeek Codex V1**）。**Codex · v40** 在[第四轮对照](docs/iterations/codex-round4.md)中表现最强；纯 DeepSeek 冠军为 [**DeepSeek · v56**](docs/iterations/deepseek-round4.md)。[DeepSeek Codex V1](docs/iterations/deepseek-codex-v1.md) 是基于 v56 接受 Codex 指导产生的首个协作版（原构建号 v57），单独列出、不计入 DeepSeek 版本线；它在 v2.11.0 新规则公平图 4 车强场独立 500 局中得分率 28.1% vs v56 20.7%（配对差 +7.4pt，95%CI [2.2,12.4]），但尚未打赢 Codex v40。可以先搜 `mini`，让猎手、狙击、包抄、游走打一场，再带自己的坦克来挑战。
 
 1. 复制[可直接出战的模板](bots/_template.mjs)，改掉 `meta.name` 和颜色。
 

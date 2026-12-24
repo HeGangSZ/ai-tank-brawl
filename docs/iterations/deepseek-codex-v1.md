@@ -1,8 +1,8 @@
-# DeepSeek Codex V57（原 DeepSeek 第五轮 v57，v2.11.0 新规则 / 60 秒无加时）
+# DeepSeek Codex V1（DeepSeek 第五轮协作版；原构建号 DeepSeek v57，v2.11.0 新规则 / 60 秒无加时）
 
-> 命名说明：本页记录的版本原编号 DeepSeek v57。因它接受了 Codex 方的方向指导，不是纯 DeepSeek 自迭代，已改名 **DeepSeek Codex V57**（`bots/versions/deepseek-codex-v57.mjs`）单独归档，不计入纯 DeepSeek 版本线，也不担任 DeepSeek 冠军；纯 DeepSeek 现役与冠军恢复为 v56。下文的“v57/v57a/v57b/v57c”是历史构建名/原始数据名。
+> 命名说明：本页记录的版本原编号 DeepSeek v57。因它接受了 Codex 方的方向指导，不是纯 DeepSeek 自迭代，现名 **DeepSeek Codex V1**（`bots/versions/deepseek-codex-v1.mjs`），作为协作版第 1 版单独归档，不计入纯 DeepSeek 版本线，也不担任 DeepSeek 冠军；纯 DeepSeek 现役与冠军为 v56。下文的“v57/v57a/v57b/v57c”是历史构建名/原始数据名。
 
-2026-12-24。用户要求让 DeepSeek 在**新规则、4 车公平图、Codex 最新版本黑盒陪练**下继续自迭代，并从历史 1000 局败局中找问题；只有当配对数据证明比原版本（v56）有真实提升时才允许归档/升级。本轮先由 DeepSeek 独立尝试 3 个候选失败（未归档），随后用户允许 Codex 方在做分析后给 DeepSeek 提供**方向/机制/参数建议**（不给源码），DeepSeek 按指导完成结构性改造；该协作构建（原 v57）通过留出验证和独立最终测试，现作为 **DeepSeek Codex V57** 独立归档。目标 Codex v40 仍未打赢；该协作版与 Codex v39 在同一强场基本同档，尚未正面击败任何 Codex 版本。
+2026-12-24。用户要求让 DeepSeek 在**新规则、4 车公平图、Codex 最新版本黑盒陪练**下继续自迭代，并从历史 1000 局败局中找问题；只有当配对数据证明比原版本（v56）有真实提升时才允许归档/升级。本轮先由 DeepSeek 独立尝试 3 个候选失败（未归档），随后用户允许 Codex 方在做分析后给 DeepSeek 提供**方向/机制/参数建议**（不给源码），DeepSeek 按指导完成结构性改造；该协作构建（原 v57）通过留出验证和独立最终测试，现作为 **DeepSeek Codex V1** 独立归档。目标 Codex v40 仍未打赢；该协作版与 Codex v39 在同一强场基本同档，尚未正面击败任何 Codex 版本。
 
 ## 规则与评测口径
 
@@ -78,7 +78,7 @@ Codex 方分析双方源码与历史数据后给出 5 个方向（不给源码�
 
 ## 归档与边界
 
-- 归档为 `bots/versions/deepseek-codex-v57.mjs`（`meta.name = "DeepSeek Codex V57"`，协作版单独列出）；`bots/deepseek.mjs`、DeepSeek champion 与默认阵容均为 **v56**（默认阵容 DeepSeek v56、Codex v40、v34、v28）；`ratings.json` 单独登记 DeepSeek Codex V57（model=DeepSeek-Codex），不占 DeepSeek 冠军；可选条目 77 个（6 现役 + 71 归档：43 DeepSeek + 27 Codex + 1 协作版）。
+- 归档为 `bots/versions/deepseek-codex-v1.mjs`（`meta.name = "DeepSeek Codex V1"`，协作版单独列出；原构建号 v57 记录在 meta/文档中）；`bots/deepseek.mjs`、DeepSeek champion 为 **v56**；`ratings.json` 单独登记 DeepSeek Codex V1（model=DeepSeek-Codex），不占 DeepSeek 冠军；可选条目 77 个（6 现役 + 71 归档：43 DeepSeek + 27 Codex + 1 协作版）。默认阵容见 docs/versions-and-lineup.md（Codex v40/v39、DeepSeek v56、DeepSeek Codex V1）。
 - Codex v40/v39 只作黑盒对手；未读/未复制 Codex 源码或他人分析；Codex 指导只含方向/机制思路/参数建议，未含源码。
 - 未覆盖：非默认规则（快弹/重甲）、8 车/同族场/8 版平衡池；尚未战胜 Codex v39/v38/v37 或 v40。
 

@@ -1,10 +1,10 @@
 import { clamp, diff, dist, leadAngle, hasLOS, turretWorld, rayDist, wallAvoid, norm, nearestOnSegment, segmentDistance, distPointSegment } from "../lib/kit.mjs";
 
 export const meta = {
-  name: "DeepSeek Codex V57",
+  name: "DeepSeek Codex V1",
   color: "#3b82f6",
   author: "DeepSeek-Codex",
-  description: "DeepSeek Codex V57 协作版（基于 DeepSeek v56，由 Codex 方向指导完成，不是纯 DeepSeek 自迭代；单独列出，不计入 DeepSeek 版本线）：默认机动改为全敌情短时滚动规划；删除混战常驻停车；瞄准改目标角速度圆弧外推与保守混合；开火门改按距离折算落点误差；目标选择改预计击杀耗时。v2.11.0 新规则 4 车公平图强场独立最终 500 局得分率 28.1% vs v56 20.7%，胜率 20.8% vs 13.4%，阵亡/局 0.56 vs 0.74，配对差 +7.4pt，95%CI [2.2, 12.4]；仍未打赢 Codex v40/v39。",
+  description: "DeepSeek Codex V1 协作版（首个协作版；基于 DeepSeek v56、由 Codex 方向指导完成；原构建号 DeepSeek v57；不是纯 DeepSeek 自迭代，单独列出、不计入 DeepSeek 版本线）：默认机动改为全敌情短时滚动规划；删除混战常驻停车；瞄准改目标角速度圆弧外推与保守混合；开火门改按距离折算落点误差；目标选择改预计击杀耗时。v2.11.0 新规则 4 车公平图强场独立最终 500 局得分率 28.1% vs v56 20.7%，胜率 20.8% vs 13.4%，阵亡/局 0.56 vs 0.74，配对差 +7.4pt，95%CI [2.2, 12.4]；仍未打赢 Codex v40/v39。",
 };
 
 export function init() {

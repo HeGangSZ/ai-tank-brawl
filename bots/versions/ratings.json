@@ -459,12 +459,12 @@
       "file": "bots/versions/deepseek-v56.mjs",
       "note": "第四轮对 v55 双向 50 图 200 局，胜/平/负 110/10/80，得分率 57.5%（未过旧 60% 门禁）；43 版 DeepSeek FFA 联赛 100 局 37/35/28，得分率 54.5% 排名第 4（与前三同档、高于 v55 第8），按用户要求竞技纳入，见 docs/iterations/deepseek-round4.md"
     },
-    "deepseek-codex-v57.mjs": {
+    "deepseek-codex-v1.mjs": {
       "model": "DeepSeek-Codex",
-      "version": 57,
+      "version": 1,
       "rating": 28.1,
-      "file": "bots/versions/deepseek-codex-v57.mjs",
-      "note": "DeepSeek Codex V57 协作版（基于 DeepSeek v56，经 Codex 指导完成，不是纯 DeepSeek 自迭代；单独列出，不计入 DeepSeek 版本线）。v2.11.0 新规则（60s 无加时；多车存活按存活者本回合击杀判胜）公平图 4 车强场独立最终测试 500 局（候选+v56+Codex v40+v39）：胜/平/负 104/73/323，胜率 20.8%、得分率 28.1%；同场 v56 20.7%/13.4%，配对差 +7.4pt（95%CI [2.2,12.4]）。评分为协作版强场 FFA 得分率，不与旧轮评分/DeepSeek 版本线直接比较，见 docs/iterations/deepseek-codex-v57.md"
+      "file": "bots/versions/deepseek-codex-v1.mjs",
+      "note": "DeepSeek Codex V1 协作版（首个协作版；基于 DeepSeek v56，经 Codex 指导完成，原构建号 v57；不是纯 DeepSeek 自迭代；单独列出，不计入 DeepSeek 版本线）。v2.11.0 新规则（60s 无加时；多车存活按存活者本回合击杀判胜）公平图 4 车强场独立最终测试 500 局（候选+v56+Codex v40+v39）：胜/平/负 104/73/323，胜率 20.8%、得分率 28.1%；同场 v56 20.7%/13.4%，配对差 +7.4pt（95%CI [2.2,12.4]）。评分为协作版强场 FFA 得分率，不与旧轮评分/DeepSeek 版本线直接比较，见 docs/iterations/deepseek-codex-v1.md"
     }
   }
 }

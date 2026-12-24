@@ -1,5 +1,13 @@
 # Changelog · AI Tank Brawl
 
+## 2.11.4 — 2026-12-24
+
+- Renamed the Codex-guided collaboration entry from DeepSeek Codex V57 to
+  **DeepSeek Codex V1** (bots/versions/deepseek-codex-v1.mjs; meta.name
+  `DeepSeek Codex V1`), keeping the lineage note "based on v56; original build
+  v57" in meta/docs/ratings. Default lineup names updated accordingly (Codex
+  v40, Codex v39, DeepSeek v56, DeepSeek Codex V1).
+
 ## 2.11.3 — 2026-12-24
 
 - Default lineup is now the four requested entries: Codex v40, Codex v39,
@@ -14,7 +22,7 @@
   champion, bots/deepseek.mjs and the default lineup revert to v56
   (DeepSeek v56, Codex v40, v34, v28). Selector remains 77 entries: 43 DeepSeek
   (v14–v56), 27 Codex (v14–v40), and one collaboration build.
-- Docs: docs/iterations/deepseek-codex-v57.md (the build's validation data is
+- Docs: docs/iterations/deepseek-codex-v1.md (the build's validation data is
   unchanged: +7.4pt over v56 in an independent 500-game field; still below
   Codex v40/v39).
 
@@ -30,7 +38,7 @@
   CI [2.6, 11.8]); an independent 500-game final test on reserved seeds scored
   28.1% vs 20.7% (paired +7.4pt, 95% CI [2.2, 12.4]), with lower deaths per
   game. It has not beaten Codex v40 or v39 yet. Details:
-  docs/iterations/deepseek-codex-v57.md.
+  docs/iterations/deepseek-codex-v1.md.
 
 ## 2.11.0 — 2026-12-24
 

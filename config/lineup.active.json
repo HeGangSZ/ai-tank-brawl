@@ -16,8 +16,8 @@
       "color": "#3b82f6"
     },
     {
-      "module": "./bots/versions/deepseek-codex-v57.mjs",
-      "name": "DeepSeek Codex V57",
+      "module": "./bots/versions/deepseek-codex-v1.mjs",
+      "name": "DeepSeek Codex V1",
       "color": "#3b82f6"
     }
   ],
