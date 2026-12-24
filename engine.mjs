@@ -30,7 +30,8 @@ export const RULES = Object.freeze({
     range: 1600,         // 子弹总飞行距离上限（px），超出即消失
   }),
   round: Object.freeze({
-    timeLimit: 30,       // s，超时且存活多辆时判平局（不按血量挑胜者）
+    timeLimit: 30,       // 常规时间（秒）
+    overtime: 15,        // 原场加时（秒），0 关闭
     intermission: 1.5,     // s，回合间隔（自动连开倒计时）
   }),
   score: Object.freeze({
@@ -52,6 +53,7 @@ const TUNABLES = {
   bounces:      { label: "反弹次数", unit: "次",    min: 0,    max: 6,   step: 1,    default: 3,   target: "bullet", prop: "bounces" },
   range:        { label: "子弹射程", unit: "px",    min: 200,  max: 2400, step: 50,  default: 1600, target: "bullet", prop: "range" },
   timeLimit:    { label: "回合时限", unit: "秒",    min: 10,   max: 300, step: 5,    default: 30,  target: "round",  prop: "timeLimit" },
+  overtime:     { label: "加时赛",   unit: "秒",    min: 0,    max: 30,  step: 5,    default: 15,  target: "round",  prop: "overtime" },
   intermission: { label: "连开间隔", unit: "秒",    min: 0.5,  max: 10,  step: 0.5,  default: 1.5, target: "round",  prop: "intermission" },
 };
 
@@ -98,7 +100,7 @@ export function tuningValues(rules) {
 
 function normalizeRules(input) {
   if (!input || typeof input !== "object") return makeRules();
-  if (input.tank || input.bullet) {
+  if (input.tank || input.bullet || input.round) {
     const merged = {
       ...RULES,
       tank: { ...RULES.tank, ...(input.tank || {}) },
@@ -252,6 +254,7 @@ export class GameEngine {
     this.time = 0;
     this.round = 0;
     this.roundTime = 0;
+    this.overtimeStartTick = null;
     this.phase = "idle"; // idle | playing | paused | intermission | waiting | finished
     this.pausedFrom = null;
     this.phaseTime = 0;
@@ -299,6 +302,7 @@ export class GameEngine {
     Object.assign(this, this.#pending);
     this.#pending = {};
     this.round += 1;
+    this.overtimeStartTick = null;
     this.phase = "playing";
     this.roundTime = 0;
     this.phaseTime = 0;
@@ -532,15 +536,41 @@ export class GameEngine {
       if (alive.length === 1) { winner = alive[0]; reason = "elimination"; }
       else reason = "draw";
     } else if (this.roundTime + 1e-9 >= R.round.timeLimit) {
-      // 时限到仍有 ≥2 辆存活：没人赢，判平局（不再按血量/命中挑一个胜者）
-      reason = "timeout";
-      winner = null;
+      const { timeLimit, overtime } = R.round;
+      if (overtime > 0 && this.overtimeStartTick === null) {
+        this.overtimeStartTick = this.tick + 1;
+        this.events.push({
+          type: "overtimeStart", round: this.round, tick: this.overtimeStartTick,
+          time: this.time + dt, roundTime: timeLimit, duration: overtime,
+        });
+      }
+      if (this.roundTime + 1e-9 >= timeLimit + overtime) reason = "timeout";
     }
 
     if (reason) this.#finishRound(reason, winner);
 
     this.tick += 1;
     this.time += dt;
+  }
+
+  get overtime() {
+    const { timeLimit, overtime: duration } = this.rules.round;
+    const active = this.overtimeStartTick !== null &&
+      (this.phase === "playing" || (this.phase === "paused" && this.pausedFrom === "playing"));
+    const remaining = active ? Math.min(duration, Math.max(0, timeLimit + duration - this.roundTime)) : 0;
+    return { enabled: duration > 0, active, duration, remaining: Number(remaining.toFixed(6)) };
+  }
+
+  get overtimeResult() {
+    const { timeLimit, overtime } = this.rules.round;
+    const started = this.overtimeStartTick !== null;
+    const elapsed = started ? Math.min(overtime, Math.max(0, this.roundTime - timeLimit)) : 0;
+    return {
+      overtime: started,
+      overtimeStartTick: this.overtimeStartTick,
+      overtimeDuration: overtime,
+      overtimeElapsed: Number(elapsed.toFixed(6)),
+    };
   }
 
   #finishRound(reason, winner) {
@@ -554,6 +584,7 @@ export class GameEngine {
     }
     const roundEndEvent = {
       type: "roundEnd", round: this.round, reason,
+      ...this.overtimeResult,
       winnerId: winner ? winner.id : null,
       winnerName: winner ? winner.name : null,
       winnerColor: winner ? winner.color : null,
@@ -607,7 +638,8 @@ export class GameEngine {
       round: this.round,
       phase: this.phase,
       roundTime: this.roundTime,
-      timeLeft: Math.max(0, R.round.timeLimit - this.roundTime),
+      timeLeft: this.overtimeStartTick === null ? Math.max(0, R.round.timeLimit - this.roundTime) : 0,
+      overtime: this.overtime,
       arena: { width: ARENA.width, height: ARENA.height },
       walls: this.walls,
       rules: clone(R),
@@ -635,6 +667,8 @@ export class GameEngine {
       phaseTime: r(this.phaseTime),
       pausedFrom: this.pausedFrom,
       timeLimit: R.round.timeLimit,
+      timeLeft: r(Math.max(0, R.round.timeLimit - this.roundTime)),
+      overtime: this.overtime,
       arena: { width: ARENA.width, height: ARENA.height },
       walls: this.walls,
       rules: clone(R),

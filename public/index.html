@@ -33,6 +33,7 @@
         <div class="arena-wrap" id="arenaWrap">
           <canvas id="arena" aria-label="坦克对战观战画布"></canvas>
           <div id="celebration" role="status" aria-atomic="true"></div>
+          <div id="overtimeNotice" role="status" hidden></div>
           <div class="overlay show" id="overlay">
             <div class="overlay-card" id="overlayCard">
               <div class="ov-kicker">AI 坦克大乱斗</div>
@@ -83,7 +84,7 @@
           <details class="settings">
             <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h4m6 0h10M2 17h10m6 0h4"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>坦克参数</summary>
             <div class="sec-head">
-              <span class="hint">所有坦克共用，下一回合生效</span>
+              <span class="hint">12 项参数，下一回合生效</span>
               <button id="resetRulesBtn" class="ghost-btn" type="button">恢复默认</button>
             </div>
             <div id="tunables" class="tunables"></div>

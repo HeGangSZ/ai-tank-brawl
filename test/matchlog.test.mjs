@@ -41,3 +41,25 @@ test("日志计入自然结算帧，手动结束不重复计时，重开不污�
   assert.equal(summary.stats.a.score,scores.a);
   assert.equal(summary.stats.b.score,scores.b);
 });
+
+test("加时日志、回放边界帧与汇总使用同一个起始 tick", async () => {
+  const bots = ["a","b"].map(id => ({id, name:id}));
+  const game = new GameEngine({bots, rules:{timeLimit:10, overtime:5}, roundLimit:1});
+  const log = new MatchLogger({bots, roundLimit:1});
+  log.beginRound(game);
+  for (let i = 0; i < 900; i++) {
+    game.step(1/60);
+    log.ingest(game);
+  }
+  await log.close(game);
+  const record = JSON.parse(await readFile(log.dir + "/round-0001.json"));
+  assert.deepEqual(record.events.filter(e => e.type === "overtimeStart").map(e => e.tick), [600]);
+  assert.equal(record.replay.frames[200].t, 10);
+  assert.equal(record.replay.frames.at(-1).t, 15);
+  for (const data of [record, record.roundEnd, log.rounds[0]]) {
+    assert.equal(data.overtime, true);
+    assert.equal(data.overtimeStartTick, 600);
+    assert.equal(data.overtimeDuration, 5);
+    assert.equal(data.overtimeElapsed, 5);
+  }
+});

@@ -55,3 +55,16 @@ export function showHealthBar(tank, rules) {
   const maxHp = Number(tank?.maxHp);
   return Number.isFinite(damage) && damage > 0 && Number.isFinite(maxHp) && damage < maxHp;
 }
+
+// Only recorded overtime counts. Old replays have no start tick or duration.
+export function replayOvertime(record, seconds, startTick) {
+  const duration = record.rules.round.overtime ?? 0;
+  const tick = record.roundEnd?.overtimeStartTick;
+  const elapsed = tick == null ? -1 : seconds - (tick - startTick) / record.rules.tickRate;
+  const active = duration > 0 && elapsed >= 0 && seconds < record.roundTime;
+  return { enabled: duration > 0, active, duration, remaining: active ? Math.max(0, duration - elapsed) : 0 };
+}
+
+export function timeoutLabel(result) {
+  return result.overtime ? "加时到点 · 平局" : "超时 · 平局";
+}

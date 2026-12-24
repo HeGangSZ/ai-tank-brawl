@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { standings, award, sameStandings, sameControls, showHealthBar } from "../public/spectator.mjs";
+import { standings, award, sameStandings, sameControls, showHealthBar, replayOvertime, timeoutLabel } from "../public/spectator.mjs";
 
 test("排行依次比较胜多、平多、负少，完全相同保留阵容顺序", () => {
   const tanks = [[0,0,0],[1,0,0],[1,1,2],[1,1,0],[1,1,0],[2,0,3]]
@@ -63,4 +63,17 @@ test("一击必杀规则隐藏血条，伤害低于满血时才显示", () => {
   assert.equal(showHealthBar({ maxHp: 400 }, rules(100)), true);
   assert.equal(showHealthBar({ maxHp: 0 }, rules(50)), false);
   assert.equal(showHealthBar(tank, {}), false);
+});
+
+test("回放用对局绝对 tick 还原加时，旧记录维持超时平局", () => {
+  const record = {rules:{tickRate:60, round:{}}, roundTime:15, roundEnd:{reason:"timeout"}};
+  assert.equal(timeoutLabel(record.roundEnd), "超时 · 平局");
+  assert.equal(replayOvertime(record, 12, 700).enabled, false);
+  record.rules.round.overtime = 5;
+  Object.assign(record.roundEnd, {overtime:true, overtimeStartTick:1300});
+  assert.equal(timeoutLabel(record.roundEnd), "加时到点 · 平局");
+  assert.equal(replayOvertime(record, 9.95, 700).active, false);
+  assert.equal(replayOvertime(record, 10, 700).remaining, 5);
+  assert.equal(replayOvertime(record, 12.5, 700).remaining, 2.5);
+  assert.equal(replayOvertime(record, 15, 700).active, false);
 });

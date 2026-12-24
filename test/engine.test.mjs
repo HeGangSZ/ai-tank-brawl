@@ -114,7 +114,7 @@ test("默认参数：子弹伤害等于血量，一击必杀", () => {
 });
 
 test("回合超时结算、胜者奖励、回合上限与等待/手动开下一回合", () => {
-  const e = new GameEngine({ bots: makeBots(3), roundLimit: 1 });
+  const e = new GameEngine({ bots: makeBots(3), roundLimit: 1, rules: { overtime: 0 } });
   e.roundTime = RULES.round.timeLimit - DT / 2;
   e.step(DT, [idle, idle, idle]);
   const end = e.events.find((ev) => ev.type === "roundEnd");
@@ -133,7 +133,7 @@ test("回合超时结算、胜者奖励、回合上限与等待/手动开下一�
   e.step(DT, []);
   assert.equal(e.phase, "finished");
 
-  const e2 = new GameEngine({ bots: makeBots(2), roundLimit: 3 });
+  const e2 = new GameEngine({ bots: makeBots(2), roundLimit: 3, rules: { overtime: 0 } });
   e2.roundTime = RULES.round.timeLimit - DT / 2;
   e2.step(DT, [idle, idle]);
   assert.equal(e2.phase, "intermission");
@@ -189,7 +189,7 @@ test("策略观测只含公开快照，改动观测不影响引擎", () => {
   const obs = e.observationFor(0);
   assert.deepEqual(
     Object.keys(obs).sort(),
-    ["aliveCount", "arena", "bullets", "dt", "enemies", "mapSeed", "me", "phase", "round", "roundTime", "rules", "scores", "tick", "time", "timeLeft", "walls"].sort()
+    ["aliveCount", "arena", "bullets", "dt", "enemies", "mapSeed", "me", "overtime", "phase", "round", "roundTime", "rules", "scores", "tick", "time", "timeLeft", "walls"].sort()
   );
   assert.equal(obs.enemies.length, 1);
   assert.equal("cooldown" in obs.enemies[0], false); // 不暴露对手内部冷却
@@ -336,8 +336,8 @@ test("同帧互杀为平局，伤害只计实际扣血，每个事件只结算�
   assert.equal(e.stats.b1.score, 60);
 });
 
-test("30 秒超时一律平局（不再比较命中/血量/编号），连开间隔精确到帧", () => {
-  const e = new GameEngine({bots:makeBots(2)});
+test("关闭加时后 30 秒超时一律平局（不再比较命中/血量/编号），连开间隔精确到帧", () => {
+  const e = new GameEngine({bots:makeBots(2), rules:{overtime:0}});
   e.stats.b1.hits = 99;
   for (let i=0;i<1800;i++) e.step(DT);
   assert.equal(e.lastRoundEnd.reason, "timeout");
@@ -439,10 +439,12 @@ test("手动结束回合与可调回合时限", () => {
   // 回合时限到达后按 timeout 结算
   const e2 = new GameEngine({ bots: makeBots(2), rules: makeRules({ timeLimit: 15 }) });
   for (let i = 0; i < 15 * RULES.tickRate; i++) e2.step(DT, [idle, idle]);
+  assert.equal(e2.overtime.remaining, 15);
+  for (let i = 0; i < 15 * RULES.tickRate; i++) e2.step(DT);
   assert.equal(e2.phase, "intermission");
   assert.equal(e2.lastRoundEnd.reason, "timeout");
   assert.equal(e2.lastRoundEnd.winnerId, null);
-  assert.ok(Math.abs(e2.roundTime - 15) < 1e-6);
+  assert.ok(Math.abs(e2.roundTime - 30) < 1e-6);
 });
 
 test("参数表包含反弹次数、子弹射程与回合时限", () => {
@@ -567,4 +569,107 @@ test("暂停前后的物理帧与连续运行一致，完赛后不能暂停或�
   assert.equal(game.round, 1);
   assert.equal(game.phase, "playing");
   assert.ok(game.snapshot().tanks.every(t => !t.roundWins && !t.roundsDrawn && !t.roundsLost));
+});
+
+test("第 1800 帧只切换时钟，残血、朝向、冷却与在途炮弹沿用常规轨迹", () => {
+  const games = [30, 60].map(timeLimit => new GameEngine({ bots: makeBots(4), rules: { timeLimit, damage: 25 } }));
+  for (const game of games) {
+    for (let i = 0; i < 1798; i++) game.step(DT);
+    game.tanks[0].hp = 25;
+    game.step(DT, [{ fire: true }]);
+    game.step(DT, [{ throttle: 1, turn: 1, turret: -1 }]);
+  }
+  const [game, control] = games;
+  assert.deepEqual(game.tanks, control.tanks);
+  assert.deepEqual(game.bullets, control.bullets);
+  assert.ok(game.bullets.length && game.tanks[0].cooldown > 0);
+  assert.deepEqual(game.stats, control.stats);
+  assert.deepEqual(game.walls, control.walls);
+  assert.equal(game.lastRoundEnd, null);
+  assert.equal(game.events.length, 1);
+  assert.deepEqual(game.events[0], {type:"overtimeStart", round:1, tick:1800, time:game.time, roundTime:30, duration:15});
+  const obs = game.observationFor(0);
+  assert.deepEqual(obs.overtime, {enabled:true, active:true, duration:15, remaining:15});
+  assert.equal(obs.rules.round.overtime, 15);
+  assert.equal(obs.timeLeft, 0);
+  assert.equal(obs.phase, "playing");
+  assert.equal(game.snapshot().timeLimit, 30);
+  assert.deepEqual(game.snapshot().overtime, obs.overtime);
+  game.step(DT);
+  assert.ok(game.observationFor(0).roundTime > 30);
+  assert.equal(game.observationFor(0).timeLeft, 0);
+  assert.ok(game.overtime.remaining < 15);
+  assert.equal(game.events.some(e => e.type === "overtimeStart"), false);
+  game.pause();
+  const frozen = game.snapshot();
+  game.step(100);
+  assert.deepEqual(game.snapshot(), frozen);
+  game.resume();
+  game.step(DT);
+  assert.ok(game.overtime.remaining < frozen.overtime.remaining);
+  game.restartMatch();
+  assert.equal(game.overtime.active, false);
+  assert.equal(game.overtimeStartTick, null);
+});
+
+test("八车默认 45 秒硬上限，连续回合切换为 10+10 和关闭加时", () => {
+  const game = new GameEngine({bots:makeBots(8)});
+  for (const [round, limit, duration] of [[1,30,15],[2,10,10],[3,10,0]]) {
+    const start = game.tick;
+    const starts = [];
+    assert.deepEqual(game.overtime, {enabled:duration > 0, active:false, duration, remaining:0});
+    game.configure({rules:{timeLimit:10, overtime:round === 1 ? 10 : 0}});
+    for (let i = 0; i < (limit + duration) * 60; i++) {
+      assert.equal(game.phase, "playing");
+      game.step(DT);
+      starts.push(...game.events.filter(e => e.type === "overtimeStart"));
+    }
+    assert.equal(starts.length, duration ? 1 : 0);
+    assert.equal(game.phase, "intermission");
+    const end = game.lastRoundEnd;
+    assert.equal(end.reason, "timeout");
+    assert.equal(end.winnerId, null);
+    assert.equal(end.overtime, !!duration);
+    assert.equal(end.overtimeStartTick, duration ? start + limit * 60 : null);
+    assert.equal(end.overtimeElapsed, duration);
+    assert.equal(end.overtimeDuration, duration);
+    assert.equal(game.overtime.active, false);
+    assert.equal(game.stats.b7.roundsDrawn, round);
+    for (let i = 0; i < 90; i++) game.step(DT);
+    assert.ok(game.startRound());
+  }
+});
+
+for (const tick of [600, 720, 900]) {
+  test('第 ' + tick + ' 帧先结算命中，独胜与同帧全灭均优先于时限', () => {
+    for (const mutual of [true, false]) {
+      const game = new GameEngine({bots:makeBots(2), rules:{timeLimit:10, overtime:5, damage:25}});
+      for (let i = 1; i < tick; i++) game.step(DT);
+      Object.assign(game.tanks[0], {x:100,y:350,angle:0,hp:25});
+      Object.assign(game.tanks[1], {x:140,y:350,angle:Math.PI,hp:25});
+      game.step(DT, [{fire:true},{fire:mutual}]);
+      assert.equal(game.events.some(e => e.type === "overtimeStart"), false);
+      assert.equal(game.lastRoundEnd.reason, mutual ? "draw" : "elimination");
+      assert.equal(game.lastRoundEnd.winnerId, mutual ? null : "b0");
+      assert.equal(game.lastRoundEnd.overtime, tick > 600);
+      assert.equal(game.lastRoundEnd.overtimeElapsed, tick / 60 - 10);
+      assert.equal(game.stats.b0.score, mutual ? 60 : 160);
+    }
+  });
+}
+
+test("常规和加时手动结束均立即结算，记录实际用时", () => {
+  for (const seconds of [9, 12]) {
+    const game = new GameEngine({bots:makeBots(2), rules:{timeLimit:10}});
+    for (let i = 0; i < seconds * 60; i++) game.step(DT);
+    assert.ok(game.endRound());
+    assert.equal(game.lastRoundEnd.reason, "manual");
+    assert.equal(game.lastRoundEnd.winnerId, null);
+    assert.equal(game.lastRoundEnd.overtime, seconds > 10);
+    assert.equal(game.lastRoundEnd.overtimeElapsed, Math.max(0, seconds - 10));
+    assert.equal(game.endRound(), false);
+  }
+  assert.equal(makeRules({overtime:33}).round.overtime, 30);
+  assert.equal(makeRules({overtime:9}).round.overtime, 10);
+  assert.equal(makeRules({overtime:-1}).round.overtime, 0);
 });

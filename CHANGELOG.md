@@ -1,5 +1,17 @@
 # Changelog · AI Tank Brawl
 
+## 2.8.0 — 2026-12-24
+
+- Rounds now continue on the same map for up to 15 extra seconds if multiple
+  tanks survive 30 seconds. The last survivor wins. A wipeout or multiple
+  survivors at 45 seconds means a draw. Physics and scoring are unchanged.
+- Added a twelfth setting for overtime (0–30 seconds in five-second steps).
+  Set it to zero to restore the previous time limit.
+- Live matches and replays show a warning, countdown and distinct overtime
+  draw label. Observations keep `phase="playing"` and `timeLeft=0` in overtime.
+  Events and logs record when overtime began and how long it lasted.
+- Benchmarks allow the full overtime period. Existing ratings are unchanged.
+
 ## 2.7.0 — 2026-12-24
 
 - Low-bandwidth SSE: the first frame is a full snapshot; later frames carry

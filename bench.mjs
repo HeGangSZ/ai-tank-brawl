@@ -25,7 +25,7 @@ export const RULE_PROFILES = {
     values: { speed: 180, turnSpeed: 3.2, turretSpeed: 4.0, fireCooldown: 0.4, bulletSpeed: 350, damage: 100, maxHp: 100, bounces: 4, range: 1500, timeLimit: 20 },
   },
   heavy: {
-    label: "重甲（慢速/4 发击毁/1 次反弹/60s 时限）",
+    label: "重甲（慢速/4 发击毁/1 次反弹/常规 60s）",
     values: { speed: 75, turnSpeed: 1.1, turretSpeed: 1.4, fireCooldown: 0.65, bulletSpeed: 190, damage: 25, maxHp: 100, bounces: 1, range: 900, timeLimit: 60 },
   },
 };
@@ -183,7 +183,7 @@ function buildInsights(report) {
     const weakMode = weakest(byMode);
     if (weakMode) insights.push(`最弱模式：${weakMode.key}，胜率 ${pct(weakMode.winRate)}，平均排名 ${weakMode.avgRank}`);
   }
-  if (overall.timeoutRounds) insights.push(`${overall.timeoutRounds} 回合超时，检查寻路与接敌。血量和命中相同时按编号判胜，候选编号优先。`);
+  if (overall.timeoutRounds) insights.push(`${overall.timeoutRounds} 回合超时，检查寻路与接敌。到点仍有多辆存活时按平局计。`);
   if (overall.avgShotsFired > 0) {
     insights.push(
       `开火效率：平均每回合开火 ${overall.avgShotsFired} 发，命中率 ${pct(overall.accuracy)}，最终撞墙/出界占比 ${pct(overall.wallShotRate)}，平均反弹 ${overall.avgBounces} 次/回合${
@@ -372,7 +372,7 @@ export async function runBenchmark(rawSpec, options = {}) {
             }
           }
         }
-        if (ticks > engine.rules.round.timeLimit * RULES.tickRate + 20) { roundBroken = "回合超出时长上限"; break; }
+        if (ticks > (engine.rules.round.timeLimit + engine.rules.round.overtime) * RULES.tickRate + 20) { roundBroken = "回合超出时长上限"; break; }
       }
 
       if (roundBroken) { aborted = roundBroken; break; }
@@ -405,6 +405,8 @@ export async function runBenchmark(rawSpec, options = {}) {
         win,
         draw,
         reason: end.reason,
+        overtime: end.overtime,
+        overtimeElapsed: end.overtimeElapsed,
         roundTime,
         ticks,
         candidate: {

@@ -1,4 +1,4 @@
-import { award, standings, sameStandings, sameControls, showHealthBar } from "./spectator.mjs";
+import { award, standings, sameStandings, sameControls, showHealthBar, replayOvertime, timeoutLabel } from "./spectator.mjs";
 let W = 900, H = 900;
 const TAU = Math.PI * 2;
 
@@ -6,6 +6,7 @@ const canvas = document.getElementById("arena");
 const ctx = canvas.getContext("2d");
 const stageEl = document.querySelector(".stage");
 const wrapEl = document.getElementById("arenaWrap");
+const overtimeNotice = document.getElementById("overtimeNotice");
 const timerEl = document.getElementById("timer");
 const roundLabelEl = document.getElementById("roundLabel");
 const overlayEl = document.getElementById("overlay");
@@ -185,17 +186,22 @@ function winnerTitle(roundEnd) {
   if (roundEnd.winnerName) {
     return `<div class="ov-title" style="color:${readable(roundEnd.winnerColor || "#16181d")}">${esc(roundEnd.winnerName)} <span>获胜</span></div>`;
   }
-  return `<div class="ov-title">平局</div>`;
+  return `<div class="ov-title">${roundEnd.reason === "timeout" ? timeoutLabel(roundEnd) : "平局"}</div>`;
+}
+
+function overtimeClock() {
+  return `加时剩余 ${state.overtime.remaining.toFixed(1)}s`;
 }
 
 function updateOverlay() {
   if (replayMode && replay) {
+    overtimeNotice.hidden = replay.pausedAt != null || !overtimeNotice.textContent;
     if (replay.pausedAt != null) {
-      setCard('<div class="ov-title">回放已暂停</div><div class="ov-sub">点击「继续回放」</div>', true);
+      setCard(`<div class="ov-title">回放已暂停</div><div class="ov-sub">${state.overtime.active ? overtimeClock() + " · " : ""}点击「继续回放」</div>`, true);
     } else if (replay.finished) {
       const rec = replay.record;
       setCard(
-        `<div class="ov-kicker">历史回放 · ROUND ${rec.round} 结束</div>${winnerTitle(rec.roundEnd)}<div class="ov-sub">${replayReasonLabel(rec)} · ${Number(rec.roundTime).toFixed(1)}s · 点击「返回实时」回到对局</div>`,
+        `<div class="ov-kicker">历史回放 · ROUND ${rec.round} 结束</div>${winnerTitle(rec.roundEnd)}<div class="ov-sub">${rec.roundEnd.reason === "timeout" ? "" : replayReasonLabel(rec) + " · "}${Number(rec.roundTime).toFixed(1)}s · 点击「返回实时」回到对局</div>`,
         true
       );
     } else {
@@ -209,7 +215,7 @@ function updateOverlay() {
   }
   const phase = state.phase;
   if (phase === "paused") {
-    const detail = state.pausedFrom === "intermission" ? `连开倒计时 · ${state.phaseTime.toFixed(1)}s` : `ROUND ${state.round}`;
+    const detail = state.pausedFrom === "intermission" ? `连开倒计时 · ${state.phaseTime.toFixed(1)}s` : state.overtime?.active ? overtimeClock() : `ROUND ${state.round}`;
     setCard(`<div class="ov-kicker">${detail}</div><div class="ov-title">已暂停</div><div class="ov-sub">按 <kbd>空格</kbd> 继续</div>`, true);
   } else if (phase === "idle") {
     setCard(
@@ -234,7 +240,8 @@ function updateOverlay() {
     const top = sorted[0];
     if (!top) { setCard(`<div class="ov-title">比赛结束</div>`, true); return; }
     const leaders = sorted.filter(t => t.score === top.score);
-    const lastDraw = state.lastRoundEnd?.reason === "draw" ? " · 末回合平局" : "";
+    const lastDraw = state.lastRoundEnd?.reason === "timeout" ? " · " + timeoutLabel(state.lastRoundEnd)
+      : state.lastRoundEnd?.reason === "draw" ? " · 末回合平局" : "";
     if (leaders.length > 1) {
       setCard(`<div class="ov-kicker">比赛结束 · 共 ${state.round} 回合${lastDraw}</div>
         <div class="ov-title">并列第一 · ${top.score} 分</div>
@@ -267,8 +274,11 @@ function updateStatus() {
     const mapMode = s.fixedMap ? "固定地图" : "随机地图";
     if (state.phase === "idle") text = `● 待开始 · ${state.tanks.length} 辆坦克已就绪 · ${mode} · ${mapMode}`;
     else if (state.phase === "paused") text = "已暂停 · 按空格继续";
-    else if (state.phase === "playing") text = `● 实时对局 · ${state.tanks.filter(t => t.alive).length} 辆存活 · 时限 ${state.timeLimit} 秒`;
-    else if (state.phase === "intermission") text = `● 回合间隔 · 下一回合自动开始 · ${mode} · ${mapMode}`;
+    else if (state.phase === "playing") {
+      const timing = state.overtime?.active ? overtimeClock()
+        : `常规 ${state.timeLimit} 秒` + (state.overtime?.enabled ? ` · 多车加时 ${state.overtime.duration} 秒` : "");
+      text = `● 实时对局 · ${state.tanks.filter(t => t.alive).length} 辆存活 · ${timing}`;
+    } else if (state.phase === "intermission") text = `● 回合间隔 · 下一回合自动开始 · ${mode} · ${mapMode}`;
     else if (state.phase === "waiting") text = `● 等待开始下一回合 · ${mode} · ${mapMode}`;
     else if (state.phase === "finished") text = "■ 比赛结束 · 点击「重新开始」再打一场";
     else text = "● 对局状态：" + state.phase;
@@ -279,7 +289,22 @@ function updateStatus() {
 
 function renderHeader(prev) {
   if (!state) return;
-  const tm = formatTime(state.roundTime || 0);
+  const ot = state.overtime;
+  const tm = ot?.active ? `加时 ${ot.remaining.toFixed(1)}s` : formatTime(state.roundTime || 0);
+  let notice = "";
+  if (ot?.enabled && (state.phase === "playing" || state.phase === "replay")) {
+    if (ot.active && ot.duration - ot.remaining < 1.5) {
+      notice = `加时 ${ot.duration} 秒 · 最后存活者胜`;
+    } else if (!ot.active && state.roundTime >= state.timeLimit - 3 && state.roundTime < state.timeLimit &&
+               state.tanks.filter(t => t.alive).length >= 2 && (!replay || state.roundTime < replay.record.roundTime)) {
+      notice = `多人存活将进入 ${ot.duration} 秒加时`;
+    }
+  }
+  if (notice !== overtimeNotice.textContent) {
+    overtimeNotice.textContent = notice;
+    overtimeNotice.hidden = !notice;
+    overtimeNotice.classList.toggle("active", !!ot?.active);
+  }
   if (tm !== lastTimerText) { timerEl.textContent = tm; lastTimerText = tm; }
   const rl = state.phase === "idle" ? "待开始"
     : (replayMode ? "历史回放 · " : state.phase === "paused" ? "已暂停 · " : "") + `第 ${state.round} 回合`;
@@ -1165,13 +1190,15 @@ function renderScoreboard(prev) {
   ranked.forEach((t, i) => scoreRows.set(t.id, scoreboardEl.children[i]));
 }
 
-const REASON_LABELS = { elimination: "淘汰", timeout: "超时 · 平局", draw: "平局", manual: "手动结束 · 平局" };
+const REASON_LABELS = { elimination: "淘汰", draw: "平局", manual: "手动结束 · 平局" };
 function replayReasonLabel(rec) {
   const re = rec && rec.roundEnd || {};
+  if (re.reason === "timeout") return timeoutLabel(re);
   return REASON_LABELS[re.reason] || re.reason || "平局";
 }
 function replayEntryLabel(entry) {
   if (entry.winnerName) return `${entry.winnerName} 胜`;
+  if (entry.reason === "timeout") return timeoutLabel(entry);
   return REASON_LABELS[entry.reason] || "平局";
 }
 function setReplayNote(text, hidden = false) {
@@ -1254,6 +1281,7 @@ function makeReplayState(frameData) {
   return {
     tick: replay.idx, time: frameData.t, round: rec.round, phase: "replay",
     roundTime: frameData.t, phaseTime: 0,
+    overtime: replayOvertime(rec, frameData.t, replay.startTick),
     timeLimit: rec.timeLimit || rec.rules.round.timeLimit,
     arena: { width: rec.rules.width, height: rec.rules.height },
     walls: rec.walls, rules: rec.rules, mapSeed: rec.mapSeed,
