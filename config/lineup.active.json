@@ -1,24 +1,24 @@
 {
   "bots": [
     {
-      "module": "./bots/versions/deepseek-v56.mjs",
-      "name": "DeepSeek · v56",
-      "color": "#3b82f6"
-    },
-    {
       "module": "./bots/versions/codex-v40.mjs",
       "name": "Codex · v40",
       "color": "#e11d48"
     },
     {
-      "module": "./bots/versions/codex-v34.mjs",
-      "name": "Codex · v34",
+      "module": "./bots/versions/codex-v39.mjs",
+      "name": "Codex · v39",
       "color": "#e11d48"
     },
     {
-      "module": "./bots/versions/codex-v28.mjs",
-      "name": "Codex · v28",
-      "color": "#e11d48"
+      "module": "./bots/versions/deepseek-v56.mjs",
+      "name": "DeepSeek · v56",
+      "color": "#3b82f6"
+    },
+    {
+      "module": "./bots/versions/deepseek-codex-v57.mjs",
+      "name": "DeepSeek Codex V57",
+      "color": "#3b82f6"
     }
   ],
   "rounds": 0

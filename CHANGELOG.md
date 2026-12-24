@@ -1,5 +1,11 @@
 # Changelog · AI Tank Brawl
 
+## 2.11.3 — 2026-12-24
+
+- Default lineup is now the four requested entries: Codex v40, Codex v39,
+  DeepSeek v56 (pure DeepSeek) and DeepSeek Codex V57 (Codex-guided build).
+  Rounds remain unlimited; server lineup test updated accordingly.
+
 ## 2.11.2 — 2026-12-24
 
 - Renamed the Codex-guided DeepSeek v57 build to **DeepSeek Codex V57**

@@ -178,7 +178,8 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   const initial = await lineup();
   assert.deepEqual([initial.min, initial.max], [2, 8]);
   assert.equal(initial.selected.length, 4);
-  assert.ok(initial.selected.some((b) => b.module === "bots/versions/codex-v34.mjs"));
+  assert.ok(initial.selected.some((b) => b.module === "bots/versions/codex-v39.mjs"));
+  assert.ok(initial.selected.some((b) => b.module === "bots/versions/deepseek-codex-v57.mjs"));
   const pool = initial.available.map((b) => b.module);
   assert.ok(initial.available.filter((b) => b.group === "历史版本").length >= 42);
   assert.ok(initial.available.find((b) => b.module === spec.module && b.author && b.description));
