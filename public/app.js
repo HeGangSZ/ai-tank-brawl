@@ -59,12 +59,37 @@ const scoreRows = new Map();
 let viewScale = 1;
 let field = null;
 let framePending = false;
+// Playout buffer: network bursts (e.g. Tailscale/Wi-Fi) still arrive as blocks
+// of frames. Release them at the game tick cadence so motion and impact events
+// stay smooth without asking the network for a steady 60 packets per second.
+const pendingStates = [];
+const PLAYOUT_CUSHION_FRAMES = 3;
+let firstQueuedAt = 0;
+let nextReleaseAt = 0;
 function requestDraw() {
   if (framePending || document.hidden) return;
   framePending = true;
   requestAnimationFrame(frame);
 }
 document.addEventListener("visibilitychange", requestDraw);
+function enqueueState(s) {
+  if (!pendingStates.length) firstQueuedAt = performance.now();
+  pendingStates.push(s);
+  if (pendingStates.length > 60) pendingStates.splice(0, pendingStates.length - 40);
+  requestDraw();
+}
+function drainPending(now) {
+  if (!pendingStates.length) { nextReleaseAt = 0; firstQueuedAt = 0; return; }
+  const interval = 1000 / Math.max(1, Number(state?.rules?.tickRate) || 60);
+  if (!nextReleaseAt) nextReleaseAt = firstQueuedAt + interval * PLAYOUT_CUSHION_FRAMES;
+  let guard = 0;
+  while (pendingStates.length && now + 0.5 >= nextReleaseAt && guard++ < 4) {
+    const incoming = pendingStates.shift();
+    ingest(incoming.settings === undefined && state ? { ...state, ...incoming } : incoming);
+    nextReleaseAt += interval;
+  }
+  if (!pendingStates.length) { nextReleaseAt = 0; firstQueuedAt = 0; }
+}
 function fit() {
   const availW = Math.max(220, stageEl.clientWidth - 16);
   const availH = Math.max(140, stageEl.clientHeight - 16);
@@ -1026,6 +1051,7 @@ function draw(now) {
 let lastFrame = performance.now();
 function frame(now) {
   framePending = false;
+  if (!replayMode) drainPending(now);
   const paused = replayMode ? replay?.pausedAt != null : state?.phase === "paused";
   const dt = paused ? 0 : Math.max(0, Math.min(0.05, (now - lastFrame) / 1000));
   lastFrame = now;
@@ -1061,9 +1087,9 @@ function frame(now) {
   shake *= Math.pow(0.001, dt);
   if (shake < 0.04) shake = 0;
   draw(now);
-  if (paused) return;
+  if (paused && !pendingStates.length) return;
   const animating = state?.phase === "playing" || fx.length || shake || bankHits.length || banner?.until > now;
-  if (replayMode ? replay?.playing : animating) requestDraw();
+  if (replayMode ? replay?.playing : (animating || pendingStates.length)) requestDraw();
 }
 
 // ---------- 计分板 / 历史回放 / 导出 MP4 ----------
@@ -1334,6 +1360,9 @@ async function openReplay(entry) {
       idx: 0, playing: true, finished: false, startWall: performance.now(),
     };
     replayMode = true;
+    pendingStates.length = 0;
+    nextReleaseAt = 0;
+    firstQueuedAt = 0;
     replayToolsEl.hidden = false;
     setReplayNote(`历史回放 · ROUND #${rec.round} · ${replayReasonLabel(rec)} · ${Number(rec.roundTime).toFixed(1)}s`);
     renderHistory();
@@ -1350,6 +1379,9 @@ async function openReplay(entry) {
 async function exitReplay() {
   clearAward();
   replayMode = false;
+  pendingStates.length = 0;
+  nextReleaseAt = 0;
+  firstQueuedAt = 0;
   replay = null;
   replayToolsEl.hidden = true;
   setReplayNote("", true);
@@ -1388,16 +1420,14 @@ replayExitBtn.addEventListener("click", () => exitReplay());
 // ---------- 连接 ----------
 function connect() {
   const es = new EventSource("/api/stream");
-  es.onopen = () => { connected = true; updateStatus(); };
+  es.onopen = () => { connected = true; pendingStates.length = 0; nextReleaseAt = 0; firstQueuedAt = 0; updateStatus(); };
   es.onerror = () => { connected = false; updateStatus(); };
   es.onmessage = (e) => {
     connected = true;
     if (replayMode) return;
     let s;
     try { s = JSON.parse(e.data); } catch { return; }
-    // SSE frames after the first only include changed/static groups when needed.
-    if (state && s.settings === undefined) s = { ...state, ...s };
-    ingest(s);
+    enqueueState(s);
   };
 }
 window.addEventListener("beforeunload", () => { selfIdle = true; });
