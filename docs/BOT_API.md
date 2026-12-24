@@ -444,7 +444,7 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | `GET /api/history/round?matchId=&file=` | 取该回合完整记录（含 `replay.frames` 20Hz 逐帧快照；无回放数据时仅返回结果/事件） |
 | `GET /api/lineup` | 列出可选出战模型（现役 + 历史版本，含 name/color/author/description/group/module）、当前已选阵容与数量上下限（2~8） |
 | `POST /api/lineup` | `{"modules":["bots/versions/codex-v34.mjs", ...]}` 切换阵容：校验 2~8 个唯一合法模块，启动新策略进程/引擎，关闭旧对局并回到待开始（自动连开/规则/固定地图保留）；返回 `{ok,state}` 或错误 |
-| `GET /api/stream` | SSE 实时流，每个模拟帧推一条 `data: <state JSON>\n\n` |
+| `GET /api/stream` | SSE 实时流，每个模拟帧一条 `data: <JSON>\n\n`。每个连接的首帧是完整状态（同 `/api/state`）；后续帧只含动态字段，`settings / bots / walls / arena / rules / timeLimit / timeoutMs / roundLimit` 仅在变化时随帧重发。请求带 `Accept-Encoding: gzip` 时响应为逐帧 flush 的 `Content-Encoding: gzip` 流（浏览器 EventSource 自动协商并解压）。接入第三方客户端时请把后续帧合并到最后一份完整状态上，或直接轮询 `/api/state` |
 | `GET /api/health` | 健康检查：`{ok,tick,round,phase,auto,fixedMap,mapSeed,rules,bots[]}` |
 | `POST /api/control` | `{ "action": "start" }`：手动开始下一回合（`finished` 时清零重新开始；`playing`/`intermission`/`paused` 中返回 `started:false`）；`{ "action": "end" }`：手动结束当前回合（仅 `playing` 有效，返回 `ended`）。另支持 `pause` 和 `resume`，见下文 |
 | `POST /api/settings` | 见下 |
@@ -468,7 +468,7 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 - 继续时回到原阶段。若暂停连开倒计时后关闭了自动连开，继续时进入 `waiting`。暂停期间修改规则仍在下一回合生效。
 - `roundKills` 是本回合按发生顺序累积的 `{tick,shooterId,targetId}` 数组，新回合清空。观战页按首条判定首杀，同一射手相邻击杀间隔不超过 4 秒即连杀。回放使用日志里的 `kill` 事件和回合起始 tick，暂停回放仅影响本地。
 
-状态 JSON（`/api/state`、SSE）：`engine.snapshot()` + `bots[]`（name/color/author/description/errors/timeouts/dead/lastError）+ `timeoutMs` + `roundLimit` + `settings{auto,fixedMap,mapSeed,pendingRules,defaults,tuning}`。快照包含：`phase`、`round`、`mapSeed`、`walls`、`rules`（当前生效）、`tanks[]`（含 score/kills/roundWins/hits/damage）、`bullets[]`（含 bouncesLeft/traveled/range）、`scores`、`lastRoundEnd`、`events`（`shot / bounce / hit / kill / wallHit / rangeEnd / roundStart / roundEnd / intermissionOver / matchEnd`）。
+状态 JSON（`/api/state` 全量；SSE 见上）：`engine.snapshot()` + `bots[]`（name/color/author/description/errors/timeouts/dead/lastError）+ `timeoutMs` + `roundLimit` + `settings{auto,fixedMap,mapSeed,pendingRules,defaults,tuning}`。快照包含：`phase`、`round`、`mapSeed`、`walls`、`rules`（当前生效）、`tanks[]`（含 score/kills/roundWins/hits/damage）、`bullets[]`（含 bouncesLeft/traveled/range）、`scores`、`lastRoundEnd`、`events`（`shot / bounce / hit / kill / wallHit / rangeEnd / roundStart / roundEnd / intermissionOver / matchEnd`）。
 
 ### 8.5 对局数据落盘（固定目录 `data/matches/`）
 

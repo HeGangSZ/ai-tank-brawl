@@ -1,5 +1,17 @@
 # Changelog · AI Tank Brawl
 
+## 2.7.0 — 2026-12-24
+
+- Low-bandwidth SSE: the first frame is a full snapshot; later frames carry
+  only dynamic fields, resend static groups on change, and negotiate gzip.
+  Browser stream traffic drops from ~440 KB/s to ~18 KB/s (~304 bytes/frame).
+- Clearer hit feedback: bigger impact rings, a hit marker and floating damage
+  number at the contact point; kills add a brief flash to the existing burst.
+- Health bars are hidden under one-shot rules and appear automatically when
+  shell damage is configured below tank max HP. No setting needed.
+- Shell and tank interpolation now share the same pixel lag, so visible
+  impacts line up with server collision instead of looking like near misses.
+
 ## 2.6.1 — 2026-12-24
 
 - Cache arena artwork and outlined tank names at the current canvas resolution.

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { standings, award, sameStandings, sameControls } from "../public/spectator.mjs";
+import { standings, award, sameStandings, sameControls, showHealthBar } from "../public/spectator.mjs";
 
 test("排行依次比较胜多、平多、负少，完全相同保留阵容顺序", () => {
   const tanks = [[0,0,0],[1,0,0],[1,1,2],[1,1,0],[1,1,0],[2,0,3]]
@@ -52,4 +52,15 @@ test("控制面板忽略普通 tick，响应暂停、地图、待生效和已生
   for (const patch of [{ auto: false }, { fixedMap: true }, { pendingRules: { bulletSpeed: 500 } }]) {
     assert.equal(sameControls(prev, { ...next, settings: { ...next.settings, ...patch } }), false);
   }
+});
+
+test("一击必杀规则隐藏血条，伤害低于满血时才显示", () => {
+  const tank = { maxHp: 100 };
+  const rules = (damage) => ({ bullet: { damage } });
+  assert.equal(showHealthBar(tank, rules(100)), false);
+  assert.equal(showHealthBar(tank, rules(150)), false);
+  assert.equal(showHealthBar(tank, rules(50)), true);
+  assert.equal(showHealthBar({ maxHp: 400 }, rules(100)), true);
+  assert.equal(showHealthBar({ maxHp: 0 }, rules(50)), false);
+  assert.equal(showHealthBar(tank, {}), false);
 });

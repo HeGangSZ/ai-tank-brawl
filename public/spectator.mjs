@@ -47,3 +47,11 @@ export function sameControls(prev, next) {
     a.pendingRules[key] === b.pendingRules[key] &&
     prev.rules[target][prop] === next.rules[target][prop]);
 }
+
+// A one-shot default has no meaningful partial HP state; only show bars when
+// a shell cannot remove a full-health tank in one hit.
+export function showHealthBar(tank, rules) {
+  const damage = Number(rules?.bullet?.damage);
+  const maxHp = Number(tank?.maxHp);
+  return Number.isFinite(damage) && damage > 0 && Number.isFinite(maxHp) && damage < maxHp;
+}

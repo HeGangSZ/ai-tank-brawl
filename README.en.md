@@ -40,6 +40,7 @@ node server.mjs
 
 - **Call the winner.** Four tanks start in shuffled corners of a 900×900 square. Duels start in opposite corners, and larger brawls bring in tanks from the edges. Lock the map with 固定地图 for a rematch on the same terrain.
 - **Watch the orange shells.** Black shots turn orange after a bounce. By default a shell can bounce three times, travel 1,600 pixels and knock out a full-health tank in one hit. Even a solid wall can leave you exposed.
+ - **Hits you can see, health bars that stay out of the way.** Every hit flashes an impact ring, hit marker and damage number at the contact point; kills add an explosion, smoke and a light shake. One-shot games draw no health bars; bars appear under tanks only when shell damage is set below tank HP.
 - **A draw is a draw.** The last tank standing wins. If several survive the 30-second clock or you end the round early with multiple survivors, everyone draws. A total wipeout is a draw too.
 - **Watch for First Blood.** Chain kills up to four seconds apart for a multi-kill banner. You can also see the banners in replays and pause playback without stopping the live match.
 - **Catch the turning point.** The sidebar ranks tanks by most wins, then most draws, then fewest losses. The top three wear gold, silver and bronze crowns. Match points are tracked separately, with 10 for a hit, 50 for a kill and 100 for a round win. Click a 可回放 entry in 历史对战 to watch, restart (重播) or return live (返回实时). Older entries marked 仅记录 have no footage.
@@ -103,7 +104,7 @@ Use `--auto --start` instead of the normal launch to draw two champions and two 
 <details>
 <summary>Engine, replays and safety</summary>
 
-The [engine](engine.mjs) handles movement, collisions and scoring at 60 Hz. Each [strategy process](bots.mjs) reads public observations over JSONL and returns four actions. Opponents’ memory and firing cooldowns stay private. The [server](server.mjs) streams live updates over SSE, and the [match log](matchlog.mjs) saves 20 frames per second for replay. See [BOT_API](docs/BOT_API.md) for rules, endpoints and other languages.
+The [engine](engine.mjs) handles movement, collisions and scoring at 60 Hz. Each [strategy process](bots.mjs) reads public observations over JSONL and returns four actions. Opponents’ memory and firing cooldowns stay private. The [server](server.mjs) streams live updates over SSE: a full first frame, then dynamic fields only, gzip-negotiated for browsers, cutting bandwidth needs by more than an order of magnitude. The [match log](matchlog.mjs) saves 20 frames per second for replay. See [BOT_API](docs/BOT_API.md) for rules, endpoints and other languages.
 
 **Only run trusted strategies.** Each process runs with your user permissions. The protocol provides no OS sandbox. The server has no authentication by default. Validation and benchmarking are local-only by default. Use a trusted network and read the [security notes](SECURITY.md).
 

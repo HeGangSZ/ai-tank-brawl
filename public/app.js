@@ -1,4 +1,4 @@
-import { award, standings, sameStandings, sameControls } from "./spectator.mjs";
+import { award, standings, sameStandings, sameControls, showHealthBar } from "./spectator.mjs";
 let W = 900, H = 900;
 const TAU = Math.PI * 2;
 
@@ -580,10 +580,18 @@ function addSmoke(x, y, n, spread, life) {
 }
 function handleEvent(ev, color) {
   if (ev.type === "shot") { addRing(ev.x, ev.y, color, 8, 26, 0.14); addSparks(ev.x, ev.y, color, 3, 80, 0.18, 2); }
-  else if (ev.type === "hit") { addRing(ev.x, ev.y, color, 8, 30, 0.22); addRing(ev.x, ev.y, "#ffffff", 5, 18, 0.16); addSparks(ev.x, ev.y, color, 8, 160, 0.32, 2.2); }
+  else if (ev.type === "hit") {
+    addRing(ev.x, ev.y, color, 8, 46, 0.26);
+    addRing(ev.x, ev.y, "#ffffff", 6, 26, 0.2);
+    addSparks(ev.x, ev.y, color, 10, 190, 0.34, 2.4);
+    addSparks(ev.x, ev.y, "#ffffff", 7, 220, 0.28, 2.2);
+    fx.push({ kind: "hitmark", x: ev.x, y: ev.y, color: "#8a4b00", life: 0.26, maxLife: 0.26 });
+    fx.push({ kind: "float", x: ev.x, y: ev.y - 16, text: "-" + Math.round(Number(ev.damage) || 0), color: "#8a1c12", life: 0.65, maxLife: 0.65 });
+  }
   else if (ev.type === "kill") {
     addRing(ev.x, ev.y, "#fb923c", 14, 100, 0.58);
     addRing(ev.x, ev.y, color, 12, 66, 0.46);
+    fx.push({ kind: "flash", x: ev.x, y: ev.y, color: "#fff1b4", life: 0.18, maxLife: 0.18, r: 42 });
     addSparks(ev.x, ev.y, "#fb923c", 18, 280, 0.66, 3.2);
     addSparks(ev.x, ev.y, "#fde047", 12, 200, 0.56, 2.4);
     addSparks(ev.x, ev.y, "#ffffff", 6, 120, 0.4, 2);
@@ -841,6 +849,7 @@ function drawTank(t, v) {
     (Math.round(ly * viewScale) - label.baseline) / viewScale,
     image.width / viewScale, image.height / viewScale);
 
+  if (!showHealthBar(t, state.rules)) return;
   const bw = 38;
   const bh = 4.5;
   const bx = Math.max(8, Math.min(W - 8 - bw, x - bw / 2));
@@ -877,6 +886,40 @@ function drawFx(p) {
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.r + p.grow * (1 - t), 0, TAU);
     ctx.fill();
+  } else if (p.kind === "hitmark") {
+    const grow = 1 + (1 - t) * 0.6;
+    ctx.globalAlpha = t;
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = "round";
+    const s = 7.5 * grow;
+    ctx.beginPath();
+    for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      ctx.moveTo(p.x + sx * s * 0.42, p.y + sy * s * 0.42);
+      ctx.lineTo(p.x + sx * s, p.y + sy * s);
+    }
+    ctx.stroke();
+  } else if (p.kind === "flash") {
+    const radius = p.r * (1.4 - 0.4 * t);
+    const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius);
+    grad.addColorStop(0, p.color);
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.globalAlpha = t;
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, radius, 0, TAU);
+    ctx.fill();
+  } else if (p.kind === "float") {
+    ctx.globalAlpha = Math.min(1, t * 1.8);
+    ctx.font = '800 15px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "rgba(255,255,255,.96)";
+    const y = p.y - (1 - t) * 18;
+    ctx.strokeText(p.text, p.x, y);
+    ctx.fillStyle = p.color;
+    ctx.fillText(p.text, p.x, y);
   }
   ctx.globalAlpha = 1;
 }
@@ -987,14 +1030,18 @@ function frame(now) {
   const dt = paused ? 0 : Math.max(0, Math.min(0.05, (now - lastFrame) / 1000));
   lastFrame = now;
   if (replayMode && replay) advanceReplay(now);
-  const k = 1 - Math.exp(-dt * 26);
+  // Keep tanks and shells at the same visual delay in pixels so impacts line up
+  // with the server collision instead of shells visibly crossing a tank sprite.
+  const tankSpeed = Math.max(30, Number(state?.rules?.tank?.speed) || 145);
+  const bulletSpeed = Math.max(30, Number(state?.rules?.bullet?.speed) || 450);
+  const k = 1 - Math.exp(-dt * 30);
   for (const [, v] of tankVis) {
     v.x += (v.tx - v.x) * k;
     v.y += (v.ty - v.y) * k;
     v.angle += angleDiff(v.angle, v.ta) * k;
     v.turretAngle += angleDiff(v.turretAngle, v.tt) * k;
   }
-  const kb = 1 - Math.exp(-dt * 42);
+  const kb = 1 - Math.exp(-dt * 30 * Math.min(6, Math.max(0.5, bulletSpeed / tankSpeed)));
   for (const [, v] of bulletVis) {
     v.x += (v.tx - v.x) * kb;
     v.y += (v.ty - v.y) * kb;
@@ -1348,6 +1395,8 @@ function connect() {
     if (replayMode) return;
     let s;
     try { s = JSON.parse(e.data); } catch { return; }
+    // SSE frames after the first only include changed/static groups when needed.
+    if (state && s.settings === undefined) s = { ...state, ...s };
     ingest(s);
   };
 }

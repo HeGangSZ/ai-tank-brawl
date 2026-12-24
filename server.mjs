@@ -8,6 +8,7 @@ import path from "node:path";
 import { networkInterfaces } from "node:os";
 import { randomInt } from "node:crypto";
 import { performance } from "node:perf_hooks";
+import { createGzip, constants as zlibConstants } from "node:zlib";
 import {
   GameEngine,
   RULES,
@@ -126,7 +127,7 @@ let matchLogger = createLogger();
 let roundKills = [];
 let pendingCommands = null;
 
-function makeSnapshot() {
+function makeSnapshotData() {
   const snap = engine.snapshot();
   snap.roundKills = roundKills;
   snap.bots = runtimes.map((rt) => ({ ...rt.info(), module: moduleName(rt) }));
@@ -140,27 +141,70 @@ function makeSnapshot() {
     defaults: { ...DEFAULT_TUNING },
     tuning: TUNING_LIST,
   };
-  return JSON.stringify(snap);
+  return snap;
 }
 
-let latest = makeSnapshot();
-const clients = new Set();
+function makeSnapshot() {
+  return JSON.stringify(makeSnapshotData());
+}
+
+// SSE: first frame is full; later frames carry dynamic fields only, and static
+// groups are re-sent when they change. HTTP clients may negotiate gzip.
+const STREAM_STATIC_KEYS = ["settings", "bots", "walls", "arena", "rules", "timeLimit", "timeoutMs", "roundLimit"];
+function pickStatic(snap) {
+  return Object.fromEntries(STREAM_STATIC_KEYS.map((key) => [key, snap[key]]));
+}
+function streamDynamic(snap) {
+  const dynamic = { ...snap };
+  for (const key of STREAM_STATIC_KEYS) delete dynamic[key];
+  return dynamic;
+}
+let latestData = makeSnapshotData();
+let latest = JSON.stringify(latestData);
+let streamStaticJson = JSON.stringify(pickStatic(latestData));
+let streamStaticRev = 1;
+function updateStreamStatic(snap) {
+  const staticData = pickStatic(snap);
+  const json = JSON.stringify(staticData);
+  if (json !== streamStaticJson) {
+    streamStaticJson = json;
+    streamStaticRev++;
+  }
+  return staticData;
+}
+
+// res -> { res, gz, rev }
+const clients = new Map();
 const dt = 1 / RULES.tickRate;
 const TICK_MS = 1000 / RULES.tickRate;
 
 function broadcast() {
-  latest = makeSnapshot();
-  for (const res of clients) {
+  const snap = makeSnapshotData();
+  latestData = snap;
+  latest = JSON.stringify(snap);
+  const staticData = updateStreamStatic(snap);
+  const dynamic = streamDynamic(snap);
+  let compact = null;
+  for (const [res, client] of clients) {
     if (res.writableLength > 1_000_000) {
       // 让 EventSource 重连获取最后一帧，避免恰好错过 waiting / finished 后一直停在旧状态。
       clients.delete(res);
+      if (client.gz) client.gz.destroy();
       res.destroy();
       continue;
     }
+    let payload;
+    if (client.rev !== streamStaticRev) {
+      payload = JSON.stringify({ ...staticData, ...dynamic });
+      client.rev = streamStaticRev;
+    } else {
+      payload = compact ??= JSON.stringify(dynamic);
+    }
     try {
-      res.write(`data: ${latest}\n\n`);
+      (client.gz || res).write(`data: ${payload}\n\n`);
     } catch {
       clients.delete(res);
+      if (client.gz) client.gz.destroy();
     }
   }
 }
@@ -863,19 +907,41 @@ async function handle(req, res) {
     }
   }
   if (pathname === "/api/stream") {
-    res.writeHead(200, {
+    const gzip = /\bgzip\b/i.test(String(req.headers["accept-encoding"] || ""));
+    const headers = {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       "Connection": "keep-alive",
       "X-Accel-Buffering": "no",
-    });
-    res.write("retry: 500\n\n");
-    res.write(`data: ${latest}\n\n`);
-    clients.add(res);
+    };
+    let gz = null;
+    if (gzip) {
+      headers["Content-Encoding"] = "gzip";
+      headers["Vary"] = "Accept-Encoding";
+      res.writeHead(200, headers);
+      gz = createGzip({ level: zlibConstants.Z_BEST_SPEED, flush: zlibConstants.Z_SYNC_FLUSH });
+      gz.on("error", () => { clients.delete(res); res.destroy(); });
+      gz.pipe(res);
+    } else {
+      res.writeHead(200, headers);
+    }
+    const client = { res, gz, rev: streamStaticRev };
+    clients.set(res, client);
+    if (res.flushHeaders) res.flushHeaders();
+    const write = (text) => {
+      try { (gz || res).write(text); }
+      catch { clients.delete(res); if (gz) gz.destroy(); }
+    };
+    write("retry: 500\n\n");
+    write(`data: ${latest}\n\n`);
     const heartbeat = setInterval(() => {
-      if (!res.writableNeedDrain) res.write(": keepalive\n\n");
+      if (!res.writableNeedDrain) write(": keepalive\n\n");
     }, 15000);
-    res.on("close", () => { clearInterval(heartbeat); clients.delete(res); });
+    res.on("close", () => {
+      clearInterval(heartbeat);
+      clients.delete(res);
+      if (gz) gz.destroy();
+    });
     return;
   }
   if (pathname === "/api/state") {
@@ -987,7 +1053,7 @@ async function shutdown() {
   clearInterval(timer);
   try { await matchLogger.close(engine, "shutdown"); } catch {}
   stopBots();
-  for (const c of clients) { try { c.end(); } catch {} }
+  for (const client of clients.values()) { try { (client.gz || client.res).end(); } catch {} }
   clients.clear();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 400).unref();
