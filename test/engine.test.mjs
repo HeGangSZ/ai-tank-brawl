@@ -18,11 +18,11 @@ test("规则常量被冻结，策略无法通过接口改写", () => {
   assert.ok(Object.isFrozen(RULES.round));
   assert.ok(Object.isFrozen(WALLS));
   assert.ok(Object.isFrozen(WALLS[0]));
-  assert.equal(RULES.tank.fireCooldown, 0.35);
-  assert.equal(RULES.tank.speed, 240);
-  assert.equal(RULES.tank.turnSpeed, 3.6);
+  assert.equal(RULES.tank.fireCooldown, 0.15);
+  assert.equal(RULES.tank.speed, 190);
+  assert.equal(RULES.tank.turnSpeed, 3.2);
   assert.equal(RULES.tank.turretSpeed, 4.4);
-  assert.equal(RULES.bullet.speed, 720);
+  assert.equal(RULES.bullet.speed, 900);
   assert.equal(RULES.bullet.damage, 100);
   assert.equal(RULES.bullet.damage, RULES.tank.maxHp); // 默认一击必杀
   assert.throws(() => { RULES.tank.speed = 999; }, TypeError);
@@ -55,7 +55,7 @@ test("射速对所有坦克一致，只由宿主冷却决定", () => {
     e.step(DT, [{ throttle: 0, turn: 0, turret: 0, fire: true, fireCooldown: 0, cooldown: -100 }, idle]);
     shots += e.events.filter((ev) => ev.type === "shot" && ev.ownerId === "b0").length;
   }
-  assert.equal(shots, 6); // 默认高速档冷却 0.35s：2 秒内 0、0.35、0.70、1.05、1.40、1.75 秒各一发
+  assert.equal(shots, 14); // 默认快节奏档冷却 0.15s：2 秒内 0、0.15、…、1.95 秒共 14 发
 });
 
 test("命中、伤害、击杀与计分走宿主规则", () => {
@@ -239,10 +239,10 @@ test("可调参数：裁剪/步进/缺省，改后只影响下一回合且所有
   assert.equal(r.bullet.damage, 35); // 33 按 step 5 取整
   assert.equal(r.tank.maxHp, 240);
   assert.equal(r.bullet.speed, 600);
-  assert.equal(r.tank.turnSpeed, 3.6); // 非法值回退默认高速档
+  assert.equal(r.tank.turnSpeed, 3.2); // 非法值回退默认快节奏档
   assert.equal(tuningValues(r).speed, 320);
   r.tank.speed = 1;
-  assert.equal(RULES.tank.speed, 240); // 默认常量不受影响
+  assert.equal(RULES.tank.speed, 190); // 默认常量不受影响
 
   const e = new GameEngine({ bots: makeBots(2), autoStart: false });
   e.configure({ rules: makeRules({ speed: 300, fireCooldown: 0.2, damage: 35, maxHp: 240 }), walls: generateMap(12345).walls, mapSeed: 12345 });
@@ -274,7 +274,7 @@ test("可调参数：裁剪/步进/缺省，改后只影响下一回合且所有
   }
   const df = Math.hypot(fast.tanks[0].x - startFast.x, fast.tanks[0].y - startFast.y);
   const db = Math.hypot(base.tanks[0].x - startBase.x, base.tanks[0].y - startBase.y);
-  assert.ok(Math.abs(df / db - 300 / 240) < 0.02);
+  assert.ok(Math.abs(df / db - 300 / RULES.tank.speed) < 0.02);
   assert.equal(fastShots, 10); // 2 秒 / 0.2 秒间隔
   // 同一对局里所有坦克读到同一套规则
   assert.equal(fast.observationFor(0).rules.tank.speed, fast.observationFor(1).rules.tank.speed);
@@ -364,7 +364,7 @@ test("超时按本回合存活者击杀数判胜，并列平局；连开间隔�
   assert.equal(e.stats.b0.score, RULES.score.survive);
 });
 
-test("重合车体和贴边挤压能分离，默认高速档冷却 0.35 秒精确到帧", () => {
+test("重合车体和贴边挤压能分离，默认快节奏档冷却 0.15 秒精确到帧", () => {
   const e = new GameEngine({bots:makeBots(2), rules: makeRules({ bounces: 0 })}); // 关掉反弹，避免子弹折返误伤影响冷却计数
   for (const t of e.tanks) Object.assign(t,{x:16,y:250,angle:Math.PI});
   const shots = [];
@@ -372,7 +372,7 @@ test("重合车体和贴边挤压能分离，默认高速档冷却 0.35 秒精�
     e.step(DT,[{fire:true},idle]);
     if (e.events.some(v=>v.type==="shot")) shots.push(i);
   }
-  assert.deepEqual(shots,[0,21,42,63,84,105]);
+  assert.deepEqual(shots,[0,9,18,27,36,45,54,63,72,81,90,99,108,117]);
   assert.ok(e.tanks[1].x-e.tanks[0].x >= 31.999);
 });
 

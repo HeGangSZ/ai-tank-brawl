@@ -1,5 +1,26 @@
 # Changelog · AI Tank Brawl
 
+## 2.13.0 — 2026-12-24
+
+- Made the fast-cadence / lower-speed tier the default rules: tank speed
+  240→190, turnSpeed 3.6→3.2, fireCooldown 0.35→0.15s, bulletSpeed 720→900;
+  turretSpeed stays 4.4, time limit stays 60s with no overtime and kill-leader
+  settlement. Movement 240/720 and the old 145/450 tier remain available via
+  the rules panel.
+- Why: under the 2.12 high-speed default the default four-tank lineup averaged
+  219.6 shots but only 2.7 hits (1.23% accuracy), 38.0s rounds, a 27.4s average
+  longest no-hit gap, 41% of rounds with a ≥30s no-hit gap, and 27.7% timeouts
+  (300 paired games, seeds 1800001–1800075 × 4 seat rotations). Lower target
+  speed plus faster shells cuts the target's displacement during flight, and
+  the shorter cooldown lets follow-up shots land in the same dodge window.
+- Paired 300-game result for the new default: 88.2 shots and 2.97 hits per
+  round (3.37% accuracy), 9.7s average round, 6.9s average longest no-hit gap,
+  3.7% of rounds with a ≥30s gap, 96.3% decided by elimination, 2.7% timeouts,
+  1.3% draws. Held-out 100-game check (seeds 1900001–1900025 × 4): 10.6s rounds,
+  3.04% accuracy, 7.5s no-hit gap, 3.0% timeouts, 2.0% draws. No engine
+  mechanics, bots, maps or lineup changed; only default tuning plus matching
+  tests/docs/panel fallbacks.
+
 ## 2.12.0 — 2026-12-24
 
 - Made the high-speed tier the default rules: tank speed 145→240, turnSpeed

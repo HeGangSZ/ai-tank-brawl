@@ -1153,8 +1153,8 @@ function frame(now) {
   if (replayMode && replay) advanceReplay(now);
   // Keep tanks and shells at the same visual delay in pixels so impacts line up
   // with the server collision instead of shells visibly crossing a tank sprite.
-  const tankSpeed = Math.max(30, Number(state?.rules?.tank?.speed) || 240);
-  const bulletSpeed = Math.max(30, Number(state?.rules?.bullet?.speed) || 720);
+  const tankSpeed = Math.max(30, Number(state?.rules?.tank?.speed) || 190);
+  const bulletSpeed = Math.max(30, Number(state?.rules?.bullet?.speed) || 900);
   const k = 1 - Math.exp(-dt * 30);
   for (const [, v] of tankVis) {
     v.x += (v.tx - v.x) * k;

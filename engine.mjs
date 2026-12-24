@@ -16,14 +16,14 @@ export const RULES = Object.freeze({
   tank: Object.freeze({
     radius: 16,
     maxHp: 100,
-    speed: 240,         // px/s，throttle=1 时的前进速度（v2.12 默认高速档）
+    speed: 190,         // px/s，throttle=1 时的前进速度（v2.13 默认快节奏档）
     reverseFactor: 0.65, // 倒车速度比例
-    turnSpeed: 3.6,      // rad/s，turn=1 时车体角速度
+    turnSpeed: 3.2,      // rad/s，turn=1 时车体角速度
     turretSpeed: 4.4,    // rad/s，turret=1 时炮塔相对车体角速度
-    fireCooldown: 0.35, // s，两发子弹最小间隔（所有坦克相同）
+    fireCooldown: 0.15, // s，两发子弹最小间隔（所有坦克相同）
   }),
   bullet: Object.freeze({
-    speed: 720,          // px/s（v2.12 默认高速档）
+    speed: 900,          // px/s（v2.13 默认快节奏档）
     radius: 4.5,
     damage: 100,         // 默认与坦克血量相同：一击必杀
     bounces: 3,          // 最多反弹次数（撞墙/边界反弹，用完后再撞墙即消失）
@@ -42,11 +42,11 @@ export const RULES = Object.freeze({
 
 // 允许宿主在界面/接口调整的参数（所有坦克共用；策略不能改）。target/prop 指向规则对象里的字段。
 const TUNABLES = {
-  speed:        { label: "移动速度", unit: "px/s",  min: 60,   max: 320, step: 5,    default: 240, target: "tank",   prop: "speed" },
-  turnSpeed:    { label: "车体转向", unit: "rad/s", min: 1,    max: 8,   step: 0.1,  default: 3.6, target: "tank",   prop: "turnSpeed" },
+  speed:        { label: "移动速度", unit: "px/s",  min: 60,   max: 320, step: 5,    default: 190, target: "tank",   prop: "speed" },
+  turnSpeed:    { label: "车体转向", unit: "rad/s", min: 1,    max: 8,   step: 0.1,  default: 3.2, target: "tank",   prop: "turnSpeed" },
   turretSpeed:  { label: "炮塔转速", unit: "rad/s", min: 1,    max: 10,  step: 0.1,  default: 4.4, target: "tank",   prop: "turretSpeed" },
-  fireCooldown: { label: "开火间隔", unit: "秒/发", min: 0.15, max: 2,   step: 0.05, default: 0.35, target: "tank",   prop: "fireCooldown" },
-  bulletSpeed:  { label: "子弹速度", unit: "px/s",  min: 120,  max: 900, step: 10,   default: 720, target: "bullet", prop: "speed" },
+  fireCooldown: { label: "开火间隔", unit: "秒/发", min: 0.15, max: 2,   step: 0.05, default: 0.15, target: "tank",   prop: "fireCooldown" },
+  bulletSpeed:  { label: "子弹速度", unit: "px/s",  min: 120,  max: 900, step: 10,   default: 900, target: "bullet", prop: "speed" },
   damage:       { label: "子弹伤害", unit: "",      min: 5,    max: 400, step: 5,    default: 100, target: "bullet", prop: "damage" },
   maxHp:        { label: "坦克血量", unit: "",      min: 40,   max: 400, step: 10,   default: 100, target: "tank",   prop: "maxHp" },
   bounces:      { label: "反弹次数", unit: "次",    min: 0,    max: 6,   step: 1,    default: 3,   target: "bullet", prop: "bounces" },
