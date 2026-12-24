@@ -1,9 +1,12 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AI 坦克大乱斗</title>
+  <script>
+    try { if (localStorage.getItem("ai-tank-brawl-theme") === "dark") document.documentElement.dataset.theme = "dark"; } catch (e) {}
+  </script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%2316181d'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='7'%20fill='%23f59e0b'/%3E%3Crect%20x='14.5'%20y='3'%20width='3'%20height='11'%20rx='1.5'%20fill='%23f59e0b'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -20,6 +23,10 @@
       </div>
       <div class="meta" id="scoreRound"><span id="roundLabel">待开始</span></div>
       <div class="timer" id="timer">00:00.0</div>
+      <button id="themeToggle" class="theme-toggle" type="button" aria-label="切换到暗黑模式" title="切换到暗黑模式">
+        <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z"/></svg>
+        <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg>
+      </button>
     </header>
     <div id="chips">
       <div id="scoreboard" class="scoreboard-strip" role="region" tabindex="0" aria-label="胜平负计分板"></div>

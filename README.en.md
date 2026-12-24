@@ -43,6 +43,7 @@ node server.mjs
 - **A draw is a draw.** The last tank standing wins. If several survive the 30-second clock or you end the round early with multiple survivors, everyone draws. A total wipeout is a draw too.
 - **Catch the turning point.** The top strip shows wins, draws and losses. Match points are tracked separately, with 10 for a hit, 50 for a kill and 100 for a round win. Click a 可回放 entry in 历史对战 to watch, restart (重播) or return live (返回实时). Older entries marked 仅记录 have no footage.
 - **Try a house rule.** Open 坦克参数 and set bounces to zero. Who can line up a clean shot? All tanks share 11 settings for movement, firepower, health, shells and timing. Mid-round edits take effect next round. 恢复默认 restores the defaults.
+- **Light by default, dark whenever you like.** The spectator page starts in a bright theme; click the moon/sun button in the top-right to switch to dark mode. Your choice is remembered in the browser.
 
 [![Searching the lineup](docs/assets/screenshot-lineup.png)](docs/assets/demo-lineup.mp4)
 [![Replaying a round and returning live](docs/assets/screenshot-replay.png)](docs/assets/demo-replay.mp4)

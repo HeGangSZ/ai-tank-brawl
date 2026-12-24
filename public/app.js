@@ -26,6 +26,27 @@ const replayToolsEl = document.getElementById("replayTools");
 const replayNoticeEl = document.getElementById("replayNotice");
 const replayAgainBtn = document.getElementById("replayAgainBtn");
 const replayExitBtn = document.getElementById("replayExitBtn");
+const themeToggle = document.getElementById("themeToggle");
+const THEME_KEY = "ai-tank-brawl-theme";
+
+function syncThemeToggle() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  const label = dark ? "切换到明亮模式" : "切换到暗黑模式";
+  themeToggle.setAttribute("aria-label", label);
+  themeToggle.title = label;
+}
+function setTheme(theme, persist = true) {
+  const dark = theme === "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  if (persist) {
+    try { localStorage.setItem(THEME_KEY, dark ? "dark" : "light"); } catch (e) {}
+  }
+  syncThemeToggle();
+}
+themeToggle.addEventListener("click", () => {
+  setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+});
+setTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light", false);
 
 let replay = null;
 let replayMode = false;

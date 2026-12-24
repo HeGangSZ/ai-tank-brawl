@@ -1,5 +1,14 @@
 # Changelog · AI Tank Brawl
 
+## 2.5.0 — 2026-12-24
+
+- **Light theme is now the default**, with a moon/sun toggle in the top bar to
+  switch to the original dark spectator theme. The choice persists per browser
+  via localStorage; first visits always start light.
+- Full CSS variable palette for both themes; all controls, scoreboard, panels,
+  lineup picker, history/replay states and mobile layout keep working in both.
+- Refreshed screenshots and demo videos/GIFs in the default light theme.
+
 ## 2.4.0 — 2026-12-24
 
 - DeepSeek third iteration: **20 new archived versions v35–v54**, each clearing
