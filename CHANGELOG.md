@@ -1,5 +1,14 @@
 # Changelog · AI Tank Brawl
 
+## 2.6.0 — 2026-12-24
+
+- Space and the main button now start, pause and resume live play, including
+  the countdown between rounds. Paused time stays out of replay footage.
+- First Blood and multi-kill banners appear in the arena during live play and
+  replays. Replays have a separate pause control.
+- The sidebar ranks tanks by wins, draws and losses, with gold, silver and
+  bronze crowns for the top three.
+
 ## 2.5.0 — 2026-12-24
 
 - **Light theme is now the default**, with a moon/sun toggle in the top bar to

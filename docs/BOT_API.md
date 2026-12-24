@@ -84,7 +84,7 @@ export function think(obs, mem) {
 
 模板文件：`bots/_template.mjs`（已带工具库用法，可直接复制）。辅助库：`bots/lib/kit.mjs`。
 
-> 提示：`think` 在 `phase === "playing"` 时每帧都会调用（包括你已经阵亡的帧，此时可以继续观察战局）；回合间隔期间不调用。新回合第一帧看 `obs.round` 是否变化。**不要假设炮弹伤害 20 或血量 100**：直接从 `obs.rules` 算（例如“几发击毁”= `Math.ceil(obs.me.maxHp / obs.rules.bullet.damage)`），站位/安全距离也要按当前 `obs.rules.tank.speed`、`obs.rules.bullet.speed` 自适应。
+> 提示：`think` 在 `phase === "playing"` 时每帧都会调用（包括你已经阵亡的帧，此时可以继续观察战局）；回合间隔及暂停期间不调用。新回合第一帧看 `obs.round` 是否变化。**不要假设炮弹伤害 20 或血量 100**：直接从 `obs.rules` 算（例如“几发击毁”= `Math.ceil(obs.me.maxHp / obs.rules.bullet.damage)`），站位/安全距离也要按当前 `obs.rules.tank.speed`、`obs.rules.bullet.speed` 自适应。
 
 ---
 
@@ -154,7 +154,7 @@ node validate.mjs --cmd "python3 bots/example-python.py"
 | 炮塔相对车体转向 | **2.8 rad/s**（`turret=1`，可调 1~10）；炮塔世界角 = `angle + turretAngle` |
 | 开火冷却 | **0.55 s**（可调 0.15~2 s；所有坦克相同，连续按 `fire` 也不会更快；无弹药限制） |
 | 子弹 | 速度 **450 px/s**（可调 120~900），半径 4.5 px，伤害 100（可调 5~400）；默认可反弹 3 次（可调 0~6），总射程 1600 px（可调 200~2400）；撞墙/边界镜面反射并扣 1 次反弹次数，次数用完后再撞墙消失，飞行距离达到射程也消失；**默认伤害 100 = 血量 100，一击必杀** |
-| 回合时长 | 默认最多 **30 s**（可调 10~300 s）；自动连开时回合间隔默认 1.5 s（可调 0.5~10 s）；随时可由观战页「结束本回合」/ `POST /api/control {"action":"end"}` 手动结束；中间不清空累计得分 |
+| 回合时长 | 默认最多 **30 s**（可调 10~300 s）；自动连开时回合间隔默认 1.5 s（可调 0.5~10 s）；进行中可由观战页「结束本回合」/ `POST /api/control {"action":"end"}` 手动结束；中间不清空累计得分 |
 | 出生点 | 8 个固定位置（四角 `(130,130),(770,130),(770,770),(130,770)` + 四边中点）。按人数规划并每回合随机洗牌：2 人随机对角；3 人随机三角；4 人四角全用；5 人四角+随机 1 个边中点；6 人四角+随机一对**相对**边中点；7 人四角+随机 3 个边中点；8 人全部 8 个位置。地图生成保证所有出生位对坦克连通 |
 | 人数 | 2 ~ 8 个策略，自由混战（各自为战，没有队友） |
 | 击杀/受伤 | 子弹只伤害发射者以外的存活坦克；阵亡后本回合不再行动/开火 |
@@ -419,14 +419,15 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | 控件 | 说明 |
 | --- | --- |
 | **开始 / 开始下一回合 / 重新开始** | 手动开始下一回合（快捷键 **空格**）；比赛打满 `rounds` 后变成「重新开始」（清零比分与回合数，从第 1 回合开始） |
+| **暂停 / 继续** | 空格或主按钮控制实时对局和连开倒计时。输入框、按钮、折叠标题、可编辑区域和回放模式保留原有按键行为 |
 | **结束本回合** | 对局进行中可点：立即结算本回合（`reason: "manual"`）；只剩 1 辆存活才判胜，多人存活时按平局 |
 | **自动连开** | **默认打开**：回合结束 → 默认 1.5 秒倒计时 → 自动开下一回合；空闲/等待时打开会立即开局；关闭后当前回合打完就停在“等待开始” |
 | **固定地图** | 勾选后每回合沿用当前地图（初始为默认图 #000000；随机回合中勾选则锁住当前随机图）；取消勾选后下一回合重新随机 |
 | **坦克参数（默认折叠）** | 11 个滑条 + 数字输入：移动速度、车体转向、炮塔转速、开火间隔、子弹速度、子弹伤害、坦克血量、反弹次数、子弹射程、回合时限、连开间隔；改动下一回合生效，带“待生效”标记 |
 | **恢复默认** | 全部参数恢复默认值（默认伤害 100 = 血量 100 一击必杀；反弹 3 次、射程 1600、时限 30 秒） |
 | **出战坦克（在开始按钮上方，默认折叠）** | 打开后可搜索现役/历史模型，添加或移除 2~8 辆；「应用阵容」会重启策略进程、关闭旧对局回到待开始（保留规则与自动连开设置） |
-| **顶部计分条** | 每辆坦克显示本场当前对局的 **胜 / 平 / 负** 局数（`roundWins / roundsDrawn / roundsLost`），不占右侧面板 |
-| **历史对战** | 列出最近回合（回合、时间、胜者/平局、时长，悬停查看阵容），**点击可回放**该回合的逐帧动画；旧版本保存的、没有逐帧数据的回合标记「仅记录」；回放时有「重播 / 返回实时」按钮，实时控件锁定 |
+| **侧栏本场排行** | 按胜场多、平局多、负场少（`roundWins / roundsDrawn / roundsLost`）排序，完全相同保留阵容顺序。前三名显示金、银、铜冠，空心圆表示已淘汰 |
+| **历史对战** | 列出最近回合（回合、时间、胜者/平局、时长，悬停查看阵容），**点击可回放**该回合的逐帧动画；旧版本保存的、没有逐帧数据的回合标记「仅记录」；回放时有「暂停回放 / 继续回放、重播、返回实时」按钮，实时控件锁定 |
 | **地图编号** | 显示当前 `#seed` 与「默认 / 随机 / 固定 / 回放」标记，便于复现 |
 
 连开间隔使用本回合开始时的设置。中途修改不会重置当前倒计时，下一回合开始采用新值，结束后按新值等待。手动模式直接进入等待。全灭时 `roundEnd.reason="draw"`；超时/多人存活手动结束分别为 `reason="timeout"/"manual"`，均 `winnerId=null`（平局）、无胜者奖励、`roundsDrawn+1`。最终总分相同时观战页显示并列第一。
@@ -445,7 +446,7 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | `POST /api/lineup` | `{"modules":["bots/versions/codex-v34.mjs", ...]}` 切换阵容：校验 2~8 个唯一合法模块，启动新策略进程/引擎，关闭旧对局并回到待开始（自动连开/规则/固定地图保留）；返回 `{ok,state}` 或错误 |
 | `GET /api/stream` | SSE 实时流，每个模拟帧推一条 `data: <state JSON>\n\n` |
 | `GET /api/health` | 健康检查：`{ok,tick,round,phase,auto,fixedMap,mapSeed,rules,bots[]}` |
-| `POST /api/control` | `{ "action": "start" }`：手动开始下一回合（`finished` 时清零重新开始；`playing`/`intermission` 中返回 `started:false`）；`{ "action": "end" }`：手动结束当前回合（仅 `playing` 有效，返回 `ended`） |
+| `POST /api/control` | `{ "action": "start" }`：手动开始下一回合（`finished` 时清零重新开始；`playing`/`intermission`/`paused` 中返回 `started:false`）；`{ "action": "end" }`：手动结束当前回合（仅 `playing` 有效，返回 `ended`）。另支持 `pause` 和 `resume`，见下文 |
 | `POST /api/settings` | 见下 |
 | `GET /api/benchmark` / `POST /api/benchmark` | 套件信息 / 自测评测（见第 7.3 节） |
 | `POST /api/validate` | 策略校验（见第 7.2 节） |
@@ -460,6 +461,12 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 - `rules`：任意可调参数键 → 数字（键见 4.1 表，未知键返回 400）；越界值由宿主裁剪并按步进取整；**下一回合生效**。
 - `resetRules: true`：全部参数恢复默认（与 `rules` 同时给时以 `resetRules` 为准）。
 - 返回 `{ ok: true, settings: {auto,fixedMap,mapSeed,pendingRules}, current: {phase,round,mapSeed,rules} }`；错误返回 400/405。
+
+**实时暂停与继续** 通过 `POST /api/control` 发送 `{"action":"pause"}` 或 `{"action":"resume"}`，影响所有实时观众。返回 `{ok:true,changed,phase,round}`。仅 `playing` 和 `intermission` 可暂停，仅 `paused` 可继续。阶段不适用或重复请求返回 HTTP 200、`changed:false`，不推进回合。暂停时 start 和 end 均无效。
+
+- 暂停后 `phase="paused"`，快照的 `pausedFrom` 记录原阶段，其他时候为 `null`。SSE 保持连接。停止推进 tick、比赛时间、回合时间和间隔倒计时，不发送新观测。已发出的策略请求可完成，结果留给恢复后的同一帧。日志和回放只记录模拟时间的推进。
+- 继续时回到原阶段。若暂停连开倒计时后关闭了自动连开，继续时进入 `waiting`。暂停期间修改规则仍在下一回合生效。
+- `roundKills` 是本回合按发生顺序累积的 `{tick,shooterId,targetId}` 数组，新回合清空。观战页按首条判定首杀，同一射手相邻击杀间隔不超过 4 秒即连杀。回放使用日志里的 `kill` 事件和回合起始 tick，暂停回放仅影响本地。
 
 状态 JSON（`/api/state`、SSE）：`engine.snapshot()` + `bots[]`（name/color/author/description/errors/timeouts/dead/lastError）+ `timeoutMs` + `roundLimit` + `settings{auto,fixedMap,mapSeed,pendingRules,defaults,tuning}`。快照包含：`phase`、`round`、`mapSeed`、`walls`、`rules`（当前生效）、`tanks[]`（含 score/kills/roundWins/hits/damage）、`bullets[]`（含 bouncesLeft/traveled/range）、`scores`、`lastRoundEnd`、`events`（`shot / bounce / hit / kill / wallHit / rangeEnd / roundStart / roundEnd / intermissionOver / matchEnd`）。
 

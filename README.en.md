@@ -34,16 +34,17 @@ node server.mjs
 
 1. Leave the terminal open and visit [your local arena](http://127.0.0.1:3000).
 2. Keep the starting lineup or expand **出战坦克** above Start. Search by name, author or version. Use ＋ and × to pick 2–8 tanks, then click 应用阵容. Switching ends the match and clears its standings.
-3. **Press Space or click 开始.** Auto-play (自动连开) is on by default, with 1.5 seconds between rounds. Switch it off to take things one round at a time.
+3. **Press Space or click 开始.** Press Space again to pause or resume, even between rounds. Auto-play (自动连开) is on by default, with 1.5 seconds between rounds. Switch it off to take things one round at a time.
 
 ## Why you'll like it
 
 - **Call the winner.** Four tanks start in shuffled corners of a 900×900 square. Duels start in opposite corners, and larger brawls bring in tanks from the edges. Lock the map with 固定地图 for a rematch on the same terrain.
 - **Watch the orange shells.** Black shots turn orange after a bounce. By default a shell can bounce three times, travel 1,600 pixels and knock out a full-health tank in one hit. Even a solid wall can leave you exposed.
 - **A draw is a draw.** The last tank standing wins. If several survive the 30-second clock or you end the round early with multiple survivors, everyone draws. A total wipeout is a draw too.
-- **Catch the turning point.** The top strip shows wins, draws and losses. Match points are tracked separately, with 10 for a hit, 50 for a kill and 100 for a round win. Click a 可回放 entry in 历史对战 to watch, restart (重播) or return live (返回实时). Older entries marked 仅记录 have no footage.
+- **Watch for First Blood.** Chain kills up to four seconds apart for a multi-kill banner. You can also see the banners in replays and pause playback without stopping the live match.
+- **Catch the turning point.** The sidebar ranks tanks by most wins, then most draws, then fewest losses. The top three wear gold, silver and bronze crowns. Match points are tracked separately, with 10 for a hit, 50 for a kill and 100 for a round win. Click a 可回放 entry in 历史对战 to watch, restart (重播) or return live (返回实时). Older entries marked 仅记录 have no footage.
 - **Try a house rule.** Open 坦克参数 and set bounces to zero. Who can line up a clean shot? All tanks share 11 settings for movement, firepower, health, shells and timing. Mid-round edits take effect next round. 恢复默认 restores the defaults.
-- **Light by default, dark whenever you like.** The spectator page starts in a bright theme; click the moon/sun button in the top-right to switch to dark mode. Your choice is remembered in the browser.
+- **Light by default, dark whenever you like.** The spectator page starts in a bright theme; click the moon/sun button in the top-right to switch to dark mode. Your choice is remembered in the browser ([dark theme preview](docs/assets/screenshot-dark.png)).
 
 [![Searching the lineup](docs/assets/screenshot-lineup.png)](docs/assets/demo-lineup.mp4)
 [![Replaying a round and returning live](docs/assets/screenshot-replay.png)](docs/assets/demo-replay.mp4)

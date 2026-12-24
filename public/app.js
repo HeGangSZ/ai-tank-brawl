@@ -1,3 +1,4 @@
+import { award, standings } from "./spectator.mjs";
 let W = 900, H = 900;
 const TAU = Math.PI * 2;
 
@@ -24,6 +25,7 @@ const historyListEl = document.getElementById("historyList");
 const historyRefreshBtn = document.getElementById("historyRefreshBtn");
 const replayToolsEl = document.getElementById("replayTools");
 const replayNoticeEl = document.getElementById("replayNotice");
+const replayPauseBtn = document.getElementById("replayPauseBtn");
 const replayAgainBtn = document.getElementById("replayAgainBtn");
 const replayExitBtn = document.getElementById("replayExitBtn");
 const themeToggle = document.getElementById("themeToggle");
@@ -153,7 +155,9 @@ function winnerTitle(roundEnd) {
 
 function updateOverlay() {
   if (replayMode && replay) {
-    if (replay.finished) {
+    if (replay.pausedAt != null) {
+      setCard('<div class="ov-title">回放已暂停</div><div class="ov-sub">点击「继续回放」</div>', true);
+    } else if (replay.finished) {
       const rec = replay.record;
       setCard(
         `<div class="ov-kicker">历史回放 · ROUND ${rec.round} 结束</div>${winnerTitle(rec.roundEnd)}<div class="ov-sub">${replayReasonLabel(rec)} · ${Number(rec.roundTime).toFixed(1)}s · 点击「返回实时」回到对局</div>`,
@@ -169,7 +173,10 @@ function updateOverlay() {
     return;
   }
   const phase = state.phase;
-  if (phase === "idle") {
+  if (phase === "paused") {
+    const detail = state.pausedFrom === "intermission" ? `连开倒计时 · ${state.phaseTime.toFixed(1)}s` : `ROUND ${state.round}`;
+    setCard(`<div class="ov-kicker">${detail}</div><div class="ov-title">已暂停</div><div class="ov-sub">按 <kbd>空格</kbd> 继续</div>`, true);
+  } else if (phase === "idle") {
     setCard(
       `<div class="ov-kicker">AI 坦克大乱斗</div><div class="ov-title">准备就绪</div><div class="ov-sub">按空格键或点击「开始」</div>`,
       true
@@ -224,6 +231,7 @@ function updateStatus() {
     const mode = s.auto ? "自动连开" : "手动开始";
     const mapMode = s.fixedMap ? "固定地图" : "随机地图";
     if (state.phase === "idle") text = `● 待开始 · ${state.tanks.length} 辆坦克已就绪 · ${mode} · ${mapMode}`;
+    else if (state.phase === "paused") text = "已暂停 · 按空格继续";
     else if (state.phase === "playing") text = `● 实时对局 · ${state.tanks.filter(t => t.alive).length} 辆存活 · 时限 ${state.timeLimit} 秒`;
     else if (state.phase === "intermission") text = `● 回合间隔 · 下一回合自动开始 · ${mode} · ${mapMode}`;
     else if (state.phase === "waiting") text = `● 等待开始下一回合 · ${mode} · ${mapMode}`;
@@ -239,7 +247,7 @@ function renderHeader() {
   const tm = formatTime(state.roundTime || 0);
   if (tm !== lastTimerText) { timerEl.textContent = tm; lastTimerText = tm; }
   const rl = state.phase === "idle" ? "待开始"
-    : (replayMode ? "历史回放 · " : "") + `第 ${state.round} 回合`;
+    : (replayMode ? "历史回放 · " : state.phase === "paused" ? "已暂停 · " : "") + `第 ${state.round} 回合`;
   if (replayMode) {
     mapSeedLabel.textContent = seedLabel(state.mapSeed);
     mapModeLabel.textContent = "回放";
@@ -362,7 +370,7 @@ function syncTunables() {
   if (state.phase === "idle") {
     applyHint.textContent = "点击「开始」按当前参数开局；修改立即生效";
     applyHint.classList.remove("warn");
-  } else if (state.phase === "playing" || state.phase === "intermission") {
+  } else if (["playing", "paused", "intermission"].includes(state.phase)) {
     applyHint.textContent = pendingDiff ? "参数已修改，下一回合生效" : "修改参数后下一回合生效";
     applyHint.classList.toggle("warn", pendingDiff);
   } else if (state.phase === "waiting") {
@@ -469,12 +477,18 @@ lineupApply.addEventListener("click", async () => {
   }
 });
 
+function setStartLabel(label) {
+  if (startBtn.textContent === label && startBtn.title === label) return;
+  startBtn.textContent = startBtn.title = label;
+  startBtn.setAttribute("aria-label", label);
+}
+
 function syncControls() {
   lineupBox.disabled = replayMode || applying || !state;
   if (posting || !state || !state.settings) return;
   const s = state.settings;
   if (replayMode || applying) {
-    startBtn.textContent = replayMode ? "历史回放中…" : "切换阵容中…";
+    setStartLabel(replayMode ? "历史回放中…" : "切换阵容中…");
     startBtn.disabled = true;
     endBtn.disabled = true;
     autoToggle.disabled = true;
@@ -488,15 +502,12 @@ function syncControls() {
   for (const { range, number } of tuneInputs.values()) { range.disabled = false; number.disabled = false; }
   autoToggle.checked = !!s.auto;
   fixedMapToggle.checked = !!s.fixedMap;
-  if (state.phase === "idle") { startBtn.textContent = "开始（空格）"; startBtn.disabled = false; }
-  else if (state.phase === "playing") { startBtn.textContent = "对局进行中…"; startBtn.disabled = true; }
-  else if (state.phase === "intermission") { startBtn.textContent = "下一回合准备中…"; startBtn.disabled = true; }
-  else if (state.phase === "waiting") {
-    const ended = state.roundLimit > 0 && state.round >= state.roundLimit;
-    startBtn.textContent = ended ? "重新开始（空格）" : "开始下一回合（空格）";
-    startBtn.disabled = false;
-  } else if (state.phase === "finished") { startBtn.textContent = "重新开始（空格）"; startBtn.disabled = false; }
-  else { startBtn.textContent = "开始（空格）"; startBtn.disabled = false; }
+  const label = {
+    playing: "暂停", intermission: "暂停", paused: "继续",
+    waiting: "开始下一回合", finished: "重新开始",
+  }[state.phase] || "开始";
+  setStartLabel(label + "（空格）");
+  startBtn.disabled = false;
   endBtn.disabled = state.phase !== "playing";
   mapSeedLabel.textContent = seedLabel(state.mapSeed);
   mapModeLabel.textContent = s.fixedMap ? "固定" : (Number(state.mapSeed) === 0 ? "默认" : "随机");
@@ -507,7 +518,9 @@ function syncControls() {
 startBtn.addEventListener("click", async () => {
   if (startBtn.disabled) return;
   startBtn.disabled = true;
-  await postJson("/api/control", { action: "start" });
+  const action = state.phase === "paused" ? "resume" :
+    ["playing", "intermission"].includes(state.phase) ? "pause" : "start";
+  await postJson("/api/control", { action });
   if (state) syncControls();
 });
 window.addEventListener("keydown", (event) => {
@@ -515,9 +528,9 @@ window.addEventListener("keydown", (event) => {
   const el = event.target;
   const tag = el && el.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || tag === "SUMMARY" || (el && el.isContentEditable)) return;
-  if (replayMode || applying || posting || startBtn.disabled) return;
+  if (replayMode || applying || posting || startBtn.disabled || event.isComposing) return;
   event.preventDefault();
-  startBtn.click();
+  if (!event.repeat) startBtn.click();
 });
 endBtn.addEventListener("click", async () => {
   if (endBtn.disabled) return;
@@ -595,6 +608,11 @@ function ingest(s) {
   const repeated = prev && prev.tick === s.tick && prev.round === s.round && prev.phase === s.phase;
   const events = !repeated && Array.isArray(s.events) ? s.events : [];
   const roundJustStarted = events.some((e) => e.type === "roundStart");
+  if (roundJustStarted || prev?.round !== s.round || s.phase === "idle") clearAward();
+  const kills = s.roundKills || [];
+  // Joining mid-round establishes a baseline. Never replay an old banner on reconnect.
+  const seen = prev?.round === s.round && prev.phase !== "replay" ? prev.roundKills?.length : undefined;
+  if (seen != null && kills.length > seen) showAward(kills, kills.length - 1);
 
   for (const t of s.tanks) {
     let v = tankVis.get(t.id);
@@ -941,15 +959,61 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // ---------- 计分板 / 历史回放 / 导出 MP4 ----------
+const celebration = document.getElementById("celebration");
+let awardTimer;
+function clearAward() {
+  clearTimeout(awardTimer);
+  celebration.replaceChildren();
+}
+
+function showAward(kills, index) {
+  clearAward();
+  banner = null;
+  // Pick the less crowded edge once, so the banner never chases moving tanks.
+  const nearEdge = state.tanks.filter(t => t.alive && Math.abs(t.x - W / 2) < W * .4);
+  celebration.classList.toggle("lower", nearEdge.filter(t => t.y < H * .25).length >
+    nearEdge.filter(t => t.y > H * .75).length);
+  const { shooterId, targetId } = kills[index];
+  const { title, subtitle, level } = award(kills, index, state.rules.tickRate);
+  const player = id => {
+    const tank = state.tanks.find(t => t.id === id);
+    return `<span style="--c:${esc(tank?.color || "#fff")}">${esc(tank?.name || id)}</span>`;
+  };
+  celebration.innerHTML = `<div class="award level-${level}">
+    <div class="ribbon"><strong>${title}</strong><small>${subtitle}</small></div>
+    <div class="duel">${player(shooterId)}
+      <svg viewBox="0 0 24 24" aria-label="击毁"><circle cx="12" cy="12" r="7"/><path d="M12 1v7m0 8v7M1 12h7m8 0h7"/></svg>
+      ${player(targetId)}</div>
+  </div>`;
+  awardTimer = setTimeout(clearAward, matchMedia("(prefers-reduced-motion: reduce)").matches ? 1200 : 1750);
+}
+
+function rankIcon(rank) {
+  if (rank > 3) return "#" + rank;
+  const [edge, light, base] = [
+    ["#a86104", "#fff6a4", "#ffaf09"], ["#687b93", "#fcffff", "#a7b9cf"],
+    ["#94491f", "#ffdfae", "#df8954"],
+  ][rank - 1];
+  return `<svg aria-hidden="true" viewBox="0 0 36 30">
+    <linearGradient id="metal${rank}" x2=".3" y2="1">
+      <stop stop-color="${light}"/><stop offset=".65" stop-color="${base}"/><stop offset="1" stop-color="${light}"/>
+    </linearGradient>
+    <path fill="url(#metal${rank})" stroke="${edge}" d="M6 24 2 7l9 5 7-10 7 10 9-5-4 17zM7 27h22"/>
+    <path stroke="${light}" d="m6 12 2 9m20 0 2-9"/>
+    <text x="18" y="22" text-anchor="middle" fill="#402913" stroke="none" font-size="13" font-weight="900">${rank}</text>
+  </svg>`;
+}
+
 function renderScoreboard() {
   if (!state) return;
-  const rows = state.tanks.map((t) => {
+  const rows = standings(state.tanks).map((t, i) => {
     const won = t.roundWins ?? t.roundsWon ?? 0;
     const drawn = t.roundsDrawn ?? 0;
     const lost = t.roundsLost ?? 0;
-    return `<div class="score-row${!t.alive && state.phase !== "idle" ? " dead" : ""}" title="${esc(t.name)}" style="--c:${esc(t.color || "#111")}">
-      <span class="sdot"></span><span class="sname">${esc(t.name)}</span>
-      <span class="wdl"><span><b>${won}</b>胜</span><span><b>${drawn}</b>平</span><span><b>${lost}</b>负</span></span>
+    return `<div role="listitem" class="score-row${!t.alive && state.phase !== "idle" ? " dead" : ""}" title="${esc(t.name)}" style="--c:${esc(t.color || "#111")}">
+      <span class="rank" aria-label="第 ${i + 1} 名">${rankIcon(i + 1)}</span>
+      <span class="sdot" title="${t.alive ? "存活" : "淘汰"}"></span><span class="sname">${esc(t.name)}</span>
+      <span class="wdl" aria-label="${won}胜 ${drawn}平 ${lost}负"><b>${won}</b><b>${drawn}</b><b>${lost}</b></span>
     </div>`;
   }).join("");
   if (rows !== lastScoreboardHtml) {
@@ -1061,8 +1125,17 @@ function applyReplayFrame(reset) {
   if (!replay) return;
   const f = replay.frames[replay.idx];
   if (!f) return;
+  if (reset) {
+    clearAward();
+    replay.killIndex = 0;
+  }
   const ns = makeReplayState(f);
   state = ns;
+  const { kills, startTick } = replay;
+  const tick = startTick + Math.round(f.t * ns.rules.tickRate);
+  const before = replay.killIndex;
+  while (kills[replay.killIndex]?.tick <= tick) replay.killIndex++;
+  if (replay.killIndex > before) showAward(kills, replay.killIndex - 1);
   if (ns.arena.width !== W || ns.arena.height !== H) {
     W = ns.arena.width; H = ns.arena.height; fit();
   }
@@ -1086,7 +1159,6 @@ function applyReplayFrame(reset) {
   lastRoundEnd = null;
   lastMatchEnd = null;
   renderHeader();
-  renderScoreboard();
   updateOverlay();
 }
 
@@ -1106,6 +1178,7 @@ function advanceReplay(now) {
   if (elapsed >= total) {
     replay.playing = false;
     replay.finished = true;
+    replayPauseBtn.disabled = true;
     updateOverlay();
     renderScoreboard();
   }
@@ -1114,6 +1187,9 @@ function advanceReplay(now) {
 function restartReplay(leadMs = 0) {
   if (!replay) return;
   replay.idx = 0;
+  replay.pausedAt = null;
+  replayPauseBtn.disabled = false;
+  replayPauseBtn.textContent = "暂停回放";
   replay.finished = false;
   replay.playing = true;
   replay.startWall = performance.now() + leadMs;
@@ -1133,6 +1209,8 @@ async function openReplay(entry) {
     }
     replay = {
       entry, record: rec, frames: rec.replay.frames,
+      kills: (rec.events || []).filter(e => e.type === "kill"),
+      startTick: rec.events?.find(e => e.type === "roundStart")?.tick ?? 0,
       fps: Number(rec.replay.fps) || (Number(rec.replay.tickRate) / Number(rec.replay.everyTicks || 3)) || 20,
       idx: 0, playing: true, finished: false, startWall: performance.now(),
     };
@@ -1140,7 +1218,9 @@ async function openReplay(entry) {
     replayToolsEl.hidden = false;
     setReplayNote(`历史回放 · ROUND #${rec.round} · ${replayReasonLabel(rec)} · ${Number(rec.roundTime).toFixed(1)}s`);
     renderHistory();
-    applyReplayFrame(true);
+    restartReplay();
+    const active = historyListEl.querySelector(".active");
+    if (active) historyListEl.scrollTop += active.getBoundingClientRect().top - historyListEl.getBoundingClientRect().top;
     syncControls();
     updateStatus();
   } catch (err) {
@@ -1149,6 +1229,7 @@ async function openReplay(entry) {
 }
 
 async function exitReplay() {
+  clearAward();
   replayMode = false;
   replay = null;
   replayToolsEl.hidden = true;
@@ -1157,7 +1238,7 @@ async function exitReplay() {
   try {
     const res = await fetch("/api/state", { cache: "no-store" });
     const s = await res.json();
-    ingest(s);
+    if (!replayMode && state.phase === "replay") ingest(s);
   } catch (err) {
     showHintError("返回实时失败：" + (err && err.message ? err.message : err));
   }
@@ -1168,6 +1249,19 @@ async function exitReplay() {
 }
 
 historyRefreshBtn.addEventListener("click", () => loadHistory());
+replayPauseBtn.addEventListener("click", () => {
+  if (!replay || replay.finished) return;
+  if (replay.playing) {
+    replay.pausedAt = performance.now();
+    clearAward();
+  } else {
+    replay.startWall += performance.now() - replay.pausedAt;
+    replay.pausedAt = null;
+  }
+  replay.playing = !replay.playing;
+  replayPauseBtn.textContent = replay.playing ? "暂停回放" : "继续回放";
+  updateOverlay();
+});
 replayAgainBtn.addEventListener("click", () => { if (replay) restartReplay(); });
 replayExitBtn.addEventListener("click", () => exitReplay());
 

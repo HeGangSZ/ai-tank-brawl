@@ -123,9 +123,12 @@ const createLogger = (previousWrites) => new MatchLogger({
 }, previousWrites);
 
 let matchLogger = createLogger();
+let roundKills = [];
+let pendingCommands = null;
 
 function makeSnapshot() {
   const snap = engine.snapshot();
+  snap.roundKills = roundKills;
   snap.bots = runtimes.map((rt) => ({ ...rt.info(), module: moduleName(rt) }));
   snap.timeoutMs = args.timeoutMs;
   snap.roundLimit = args.rounds;
@@ -175,7 +178,7 @@ function nextMapForRound() {
 
 // 开始下一回合（或比赛结束后重新开始）。手动「开始」按钮与自动连开都走这里。
 function startNextRound() {
-  if (engine.phase === "playing" || engine.phase === "intermission") return false;
+  if (!["idle", "waiting", "finished"].includes(engine.phase)) return false;
   const wasFinished = engine.phase === "finished";
   const map = nextMapForRound();
   engine.configure({ rules: makeRules(pendingRules), walls: map.walls, mapSeed: map.seed });
@@ -184,6 +187,8 @@ function startNextRound() {
     matchLogger = createLogger(matchLogger.chain);
     engine.restartMatch();
   } else engine.startRound();
+  roundKills = [];
+  pendingCommands = null;
   matchLogger.beginRound(engine);
   broadcast();
   return true;
@@ -193,10 +198,21 @@ async function tickOnce() {
   if (engine.phase === "playing") {
     const activeLogger = matchLogger;
     const activeRound = engine.round;
-    const results = await Promise.all(runtimes.map((rt, i) => rt.think(engine.observationFor(i))));
-    // 等待策略期间可能收到手动结束和重开，旧指令不能进入新回合。
-    if (switching || engine.phase !== "playing" || engine.round !== activeRound || matchLogger !== activeLogger) return false;
-    engine.step(dt, results.map((r) => r.cmd));
+    // 暂停可能恰好发生在等待 AI 时。保留这一帧的决策，恢复后不重复发送观测。
+    const commands = pendingCommands ?? (await Promise.all(
+      runtimes.map((rt, i) => rt.think(engine.observationFor(i)))
+    )).map(r => r.cmd);
+    if (switching || engine.round !== activeRound || matchLogger !== activeLogger) return false;
+    if (engine.phase === "paused" && engine.pausedFrom === "playing") {
+      pendingCommands = commands;
+      return false;
+    }
+    if (engine.phase !== "playing") return false;
+    pendingCommands = null;
+    engine.step(dt, commands);
+    for (const { type, shooterId, targetId } of engine.events) {
+      if (type === "kill") roundKills.push({ tick: engine.tick, shooterId, targetId });
+    }
     matchLogger.ingest(engine);
     if (engine.phase === "intermission" && !autoMode) {
       // 手动模式：不等待连开倒计时，直接进入“等待开始下一回合”
@@ -225,7 +241,7 @@ let busy = false;
 let lastTime = performance.now();
 let acc = 0;
 const timer = setInterval(async () => {
-  if (busy || switching) return;
+  if (busy || switching || engine.phase === "paused") return;
   busy = true;
   try {
     const now = performance.now();
@@ -515,6 +531,8 @@ async function handleLineup(req, res) {
     for (const rt of runtimes) rt.stop();
     runtimes = nextBots;
     engine = nextEngine;
+    roundKills = [];
+    pendingCommands = null;
     matchLogger = createLogger();
     broadcast();
     sendJson(res, 200, { ok: true, state: JSON.parse(latest) });
@@ -536,6 +554,19 @@ async function handleControl(req, res) {
   const body = await readJsonBody(req, res);
   if (!body) return;
   if (switching) return sendJson(res, 409, { error: "正在切换阵容" });
+  if (["pause", "resume"].includes(body.action) && Object.keys(body).length === 1) {
+    const changed = body.action === "pause" ? engine.pause() : engine.resume();
+    if (changed) {
+      acc = 0;
+      lastTime = performance.now();
+      if (engine.phase === "intermission" && !autoMode) {
+        engine.phase = "waiting";
+        engine.phaseTime = 0;
+      }
+      broadcast();
+    }
+    return sendJson(res, 200, { ok: true, changed, phase: engine.phase, round: engine.round });
+  }
   if (body.action === "start" && Object.keys(body).length === 1) {
     const started = startNextRound();
     sendJson(res, 200, { ok: true, started, phase: engine.phase, round: engine.round, mapSeed: currentSeed });
@@ -555,7 +586,7 @@ async function handleControl(req, res) {
     sendJson(res, 200, { ok: true, ended, phase: engine.phase, round: engine.round });
     return;
   }
-  sendJson(res, 400, { error: "未知 action，目前支持 start / end" });
+  sendJson(res, 400, { error: "未知 action，目前支持 start / pause / resume / end" });
 }
 
 async function handleSettings(req, res) {

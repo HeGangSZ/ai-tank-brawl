@@ -28,13 +28,11 @@
         <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg>
       </button>
     </header>
-    <div id="chips">
-      <div id="scoreboard" class="scoreboard-strip" role="region" tabindex="0" aria-label="胜平负计分板"></div>
-    </div>
     <div class="workspace">
       <main class="stage">
         <div class="arena-wrap" id="arenaWrap">
           <canvas id="arena" aria-label="坦克对战观战画布"></canvas>
+          <div id="celebration" role="status" aria-atomic="true"></div>
           <div class="overlay show" id="overlay">
             <div class="overlay-card" id="overlayCard">
               <div class="ov-kicker">AI 坦克大乱斗</div>
@@ -44,6 +42,13 @@
         </div>
       </main>
       <aside class="panel" id="panel" aria-label="对局控制与参数">
+        <section class="panel-sec standings" aria-label="本场排行榜">
+          <div class="sec-head">
+            <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v5c0 10-12 10-12 0zM6 5H2q0 7 5 7m11-7h4q0 7-5 7m-5 4v5m-5 0h10"/></svg>本场排行</h2>
+            <div class="wdl" aria-hidden="true"><span>胜</span><span>平</span><span>负</span></div>
+          </div>
+          <div id="scoreboard" role="list" aria-label="胜平负排名"></div>
+        </section>
         <section class="panel-sec">
           <details class="lineup">
             <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>出战坦克 <span id="lineupCount" class="tiny-badge"></span></summary>
@@ -57,7 +62,7 @@
             </fieldset>
           </details>
           <div class="actions">
-            <button aria-keyshortcuts="Space" id="startBtn" disabled class="primary-btn" type="button" title="开始 / 开始下一回合（快捷键：空格）">开始</button>
+            <button aria-keyshortcuts="Space" id="startBtn" disabled class="primary-btn" type="button" title="开始 / 暂停 / 继续（空格）">开始</button>
             <button id="endBtn" disabled class="secondary-btn" type="button">结束本回合</button>
           </div>
           <label class="toggle-row">
@@ -90,6 +95,7 @@
             <button id="historyRefreshBtn" class="ghost-btn" type="button">刷新</button>
           </div>
           <div class="replay-tools" id="replayTools" hidden>
+            <button id="replayPauseBtn" class="ghost-btn" type="button">暂停回放</button>
             <button id="replayAgainBtn" class="ghost-btn" type="button">重播</button>
             <button id="replayExitBtn" class="ghost-btn" type="button">返回实时</button>
           </div>

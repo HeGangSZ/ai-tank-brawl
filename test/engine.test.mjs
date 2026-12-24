@@ -541,3 +541,30 @@ for (let count = 2; count <= 8; count++) {
     for (const seen of visits) assert.equal(seen.size, count <= 4 ? 4 : 8);
   });
 }
+
+test("暂停前后的物理帧与连续运行一致，完赛后不能暂停或恢复", () => {
+  const options = { bots: makeBots(2), roundLimit: 1 };
+  const game = new GameEngine(options);
+  const control = new GameEngine(options);
+  const commands = [{ throttle: 1, fire: true }, idle];
+  for (const engine of [game, control]) engine.step(DT, commands);
+  assert.ok(game.bullets.length && game.tanks[0].cooldown > 0);
+  assert.equal(game.pause(), true);
+  const frozen = game.snapshot();
+  game.step(45, commands);
+  assert.deepEqual(game.snapshot(), frozen);
+  assert.equal(game.resume(), true);
+  for (let i = 0; i < 50; i++) {
+    game.step(DT, commands);
+    control.step(DT, commands);
+    assert.deepEqual(game.snapshot(), control.snapshot());
+  }
+  game.endRound();
+  assert.equal(game.phase, "finished");
+  assert.equal(game.pause(), false);
+  assert.equal(game.resume(), false);
+  game.restartMatch();
+  assert.equal(game.round, 1);
+  assert.equal(game.phase, "playing");
+  assert.ok(game.snapshot().tanks.every(t => !t.roundWins && !t.roundsDrawn && !t.roundsLost));
+});

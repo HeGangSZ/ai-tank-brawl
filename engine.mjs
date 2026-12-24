@@ -252,7 +252,8 @@ export class GameEngine {
     this.time = 0;
     this.round = 0;
     this.roundTime = 0;
-    this.phase = "idle"; // idle | playing | intermission | waiting | finished
+    this.phase = "idle"; // idle | playing | paused | intermission | waiting | finished
+    this.pausedFrom = null;
     this.phaseTime = 0;
     this.events = [];
     this.lastRoundEnd = null;
@@ -330,6 +331,7 @@ export class GameEngine {
     this.roundTime = 0;
     this.phaseTime = 0;
     this.phase = "idle";
+    this.pausedFrom = null;
     this.bullets = [];
     this.nextBulletId = 1;
     this.lastRoundEnd = null;
@@ -338,6 +340,21 @@ export class GameEngine {
       this.stats[id] = { score: 0, kills: 0, deaths: 0, damage: 0, hits: 0, roundsWon: 0, roundsDrawn: 0, roundsLost: 0 };
     }
     return this.startRound();
+  }
+
+  pause() {
+    if (this.phase !== "playing" && this.phase !== "intermission") return false;
+    this.pausedFrom = this.phase;
+    this.phase = "paused";
+    this.events = [];
+    return true;
+  }
+
+  resume() {
+    if (this.phase !== "paused") return false;
+    this.phase = this.pausedFrom;
+    this.pausedFrom = null;
+    return true;
   }
 
   step(dt, commands = []) {
@@ -616,6 +633,7 @@ export class GameEngine {
       phase: this.phase,
       roundTime: r(this.roundTime),
       phaseTime: r(this.phaseTime),
+      pausedFrom: this.pausedFrom,
       timeLimit: R.round.timeLimit,
       arena: { width: ARENA.width, height: ARENA.height },
       walls: this.walls,

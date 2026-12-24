@@ -64,6 +64,54 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   assert.equal((await send("/api/benchmark",plan)).body.rounds,undefined);
   assert.equal((await send("/api/benchmark",{...plan,includeRounds:true})).body.rounds.length,1);
   assert.equal((await settings({auto:false})).body.current.phase,"idle");
+  await t.test("暂停冻结在途子弹和整局时钟，恢复后正常超时，连开倒计时可单独暂停", async () => {
+    const control = async action => (await send("/api/control", {action})).body;
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    async function until(predicate, timeout) {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        const s = await state();
+        if (predicate(s)) return s;
+        await sleep(20);
+      }
+      assert.fail("等待状态超时");
+    }
+    assert.equal((await control("pause")).changed, false);
+    assert.equal((await control("resume")).changed, false);
+    await settings({auto:true, fixedMap:true, rules:{timeLimit:10, damage:5, maxHp:400, intermission:1}});
+    await control("start");
+    await until(s => s.bullets.length && s.tanks.some(t => t.cooldown > 0), 8000);
+    assert.equal((await control("pause")).changed, true);
+    const frozen = await state();
+    assert.equal(frozen.phase, "paused");
+    assert.equal(frozen.pausedFrom, "playing");
+    assert.ok(frozen.bullets.length);
+    assert.equal((await control("pause")).changed, false);
+    assert.equal((await control("start")).started, false);
+    assert.equal((await control("end")).ended, false);
+    await sleep(10100);
+    assert.deepEqual(await state(), frozen);
+    assert.equal((await control("resume")).changed, true);
+    assert.equal((await control("resume")).changed, false);
+    const resumed = await until(s => s.tick > frozen.tick, 1500);
+    assert.ok(resumed.roundTime < frozen.roundTime + 0.5);
+    const end = await until(s => s.phase === "intermission", 20000);
+    assert.equal(end.lastRoundEnd.reason, "timeout");
+    assert.equal((await control("pause")).changed, true);
+    const interval = await state();
+    assert.equal(interval.pausedFrom, "intermission");
+    await sleep(1100);
+    assert.deepEqual(await state(), interval);
+    assert.equal((await control("resume")).phase, "intermission");
+    assert.equal((await until(s => s.phase === "playing", 3000)).round, frozen.round + 1);
+    await control("end");
+    await control("pause");
+    await settings({auto:false, resetRules:true});
+    assert.equal((await state()).phase, "paused");
+    assert.equal((await control("resume")).phase, "waiting");
+    assert.equal((await control("pause")).changed, false);
+  });
+
   assert.equal((await settings({auto:true})).body.current.phase,"playing");
   assert.match(stream.res.data,/"roundStart"/);
   assert.equal((await send("/api/control",{action:"start"})).body.started,false);
