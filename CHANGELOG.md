@@ -1,5 +1,12 @@
 # Changelog · AI Tank Brawl
 
+## 2.6.1 — 2026-12-24
+
+- Cache arena artwork and outlined tank names at the current canvas resolution.
+  Hit effects, camera shake and kill banners retain their original settings.
+- Skip unchanged sidebar updates and stop redrawing paused matches and replays.
+  See [performance measurements](docs/performance.md) for results and limitations.
+
 ## 2.6.0 — 2026-12-24
 
 - Space and the main button now start, pause and resume live play, including

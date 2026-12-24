@@ -1,4 +1,4 @@
-import { award, standings } from "./spectator.mjs";
+import { award, standings, sameStandings, sameControls } from "./spectator.mjs";
 let W = 900, H = 900;
 const TAU = Math.PI * 2;
 
@@ -54,9 +54,17 @@ let replay = null;
 let replayMode = false;
 let historyEntries = [];
 let historyTimer = null;
-let lastScoreboardHtml = "";
+const scoreRows = new Map();
 
 let viewScale = 1;
+let field = null;
+let framePending = false;
+function requestDraw() {
+  if (framePending || document.hidden) return;
+  framePending = true;
+  requestAnimationFrame(frame);
+}
+document.addEventListener("visibilitychange", requestDraw);
 function fit() {
   const availW = Math.max(220, stageEl.clientWidth - 16);
   const availH = Math.max(140, stageEl.clientHeight - 16);
@@ -69,6 +77,8 @@ function fit() {
   canvas.width = Math.round(cssW * dpr);
   canvas.height = Math.round(cssH * dpr);
   viewScale = canvas.width / W;
+  field = null;
+  requestDraw();
 }
 new ResizeObserver(fit).observe(stageEl);
 window.addEventListener("resize", fit);
@@ -242,18 +252,18 @@ function updateStatus() {
   if (cls !== lastStatusClass) { statusEl.className = cls; lastStatusClass = cls; }
 }
 
-function renderHeader() {
+function renderHeader(prev) {
   if (!state) return;
   const tm = formatTime(state.roundTime || 0);
   if (tm !== lastTimerText) { timerEl.textContent = tm; lastTimerText = tm; }
   const rl = state.phase === "idle" ? "待开始"
     : (replayMode ? "历史回放 · " : state.phase === "paused" ? "已暂停 · " : "") + `第 ${state.round} 回合`;
-  if (replayMode) {
+  if (replayMode && (!prev || prev.mapSeed !== state.mapSeed)) {
     mapSeedLabel.textContent = seedLabel(state.mapSeed);
     mapModeLabel.textContent = "回放";
   }
   if (rl !== lastRoundText) { roundLabelEl.textContent = rl; lastRoundText = rl; }
-  renderScoreboard();
+  renderScoreboard(prev);
 }
 
 // ---------- 控制面板 ----------
@@ -593,6 +603,12 @@ function ingest(s) {
     renderLineup();
     scheduleHistoryRefresh();
   }
+  // A paused live match has no follow-up frames to interpolate away replay positions.
+  if (prev?.phase === "replay") {
+    tankVis.clear();
+    bulletVis.clear();
+    flightPaths.clear();
+  }
   if (s.phase === "idle" && prev?.phase !== "idle") {
     tankVis.clear();
     banner = lastMatchEnd = lastRoundEnd = null;
@@ -670,14 +686,15 @@ function ingest(s) {
   if (s.phase === "playing") lastMatchEnd = null;
 
   if (events.some((e) => e.type === "roundEnd")) scheduleHistoryRefresh();
-  renderHeader();
-  syncControls();
-  updateOverlay();
+  renderHeader(prev);
+  if (!sameControls(prev, s)) syncControls();
+  if (prev?.phase !== s.phase || s.phase !== "playing") updateOverlay();
   updateStatus();
+  requestDraw();
 }
 
 // ---------- 绘制 ----------
-function drawWall(w) {
+function drawWall(ctx, w) {
   ctx.lineCap = "round";
   ctx.strokeStyle = "#23262d";
   ctx.lineWidth = w.t;
@@ -718,6 +735,27 @@ function drawBullet(v) {
   ctx.fill();
 }
 
+function makeLabel(t) {
+  const image = document.createElement("canvas");
+  const c = image.getContext("2d");
+  const font = '700 13px -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif';
+  c.font = font;
+  const width = c.measureText(t.name).width;
+  image.width = 2 * Math.ceil((width / 2 + 6) * viewScale);
+  image.height = Math.ceil(28 * viewScale);
+  const baseline = Math.ceil(18 * viewScale);
+  c.setTransform(viewScale, 0, 0, viewScale, image.width / 2, baseline);
+  c.font = font;
+  c.textAlign = "center";
+  c.lineJoin = "round";
+  c.lineWidth = 4;
+  c.strokeStyle = "rgba(255,255,255,.94)";
+  c.strokeText(t.name, 0, 0);
+  c.fillStyle = readable(t.color);
+  c.fillText(t.name, 0, 0);
+  return { image, baseline, margin: width / 2 + 12, name: t.name, color: t.color, scale: viewScale };
+}
+
 function drawTank(t, v) {
   const r = t.radius || 16;
   const x = v.x;
@@ -738,15 +776,15 @@ function drawTank(t, v) {
   ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.26)";
   ctx.lineWidth = 1.2;
+  ctx.beginPath();
   for (let i = -4; i <= 4; i++) {
     const xx = i * r * 0.23;
-    ctx.beginPath();
     ctx.moveTo(xx, -r * 0.92);
     ctx.lineTo(xx, -r * 0.58);
     ctx.moveTo(xx, r * 0.58);
     ctx.lineTo(xx, r * 0.92);
-    ctx.stroke();
   }
+  ctx.stroke();
   ctx.fillStyle = t.color;
   rr(ctx, -r * 0.88, -r * 0.6, r * 1.76, r * 1.2, r * 0.26);
   ctx.fill();
@@ -791,19 +829,17 @@ function drawTank(t, v) {
   ctx.restore();
   ctx.restore();
 
-  const label = readable(t.color);
-  ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif';
-  ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
-  ctx.lineJoin = "round";
-  const textW = ctx.measureText(t.name).width;
-  const lx = Math.max(textW / 2 + 12, Math.min(W - textW / 2 - 12, x));
+  // Keep one native-resolution label per visual tank, including the white outline.
+  let label = v.label;
+  if (!label || label.name !== t.name || label.color !== t.color || label.scale !== viewScale) {
+    label = v.label = makeLabel(t);
+  }
+  const lx = Math.max(label.margin, Math.min(W - label.margin, x));
   const ly = Math.max(20, y - r - 12);
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = "rgba(255,255,255,.94)";
-  ctx.strokeText(t.name, lx, ly);
-  ctx.fillStyle = label;
-  ctx.fillText(t.name, lx, ly);
+  const { image } = label;
+  ctx.drawImage(image, (Math.round(lx * viewScale) - image.width / 2) / viewScale,
+    (Math.round(ly * viewScale) - label.baseline) / viewScale,
+    image.width / viewScale, image.height / viewScale);
 
   const bw = 38;
   const bh = 4.5;
@@ -845,15 +881,25 @@ function drawFx(p) {
   ctx.globalAlpha = 1;
 }
 
-function draw(now) {
+// SSE sends fresh objects each tick. Compare geometry, since replay maps can share a seed.
+function drawField(walls) {
+  if (!field || field.walls.length !== walls.length || walls.some((w, i) => {
+    const old = field.walls[i];
+    return w.x1 !== old.x1 || w.y1 !== old.y1 || w.x2 !== old.x2 || w.y2 !== old.y2 || w.t !== old.t;
+  })) {
+    const image = document.createElement("canvas");
+    image.width = canvas.width;
+    image.height = canvas.height;
+    paintField(image.getContext("2d"), walls);
+    field = { image, walls };
+  }
+  ctx.drawImage(field.image, 0, 0, W, H);
+}
+
+function paintField(ctx, walls) {
   ctx.setTransform(viewScale, 0, 0, viewScale, 0, 0);
-  ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, W, H);
-  if (!state) return;
-
-  if (shake > 0.05) ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
-
   ctx.fillStyle = "rgba(20,24,32,.05)";
   for (let gx = 100; gx < W; gx += 100) {
     for (let gy = 100; gy < H; gy += 100) {
@@ -863,14 +909,26 @@ function draw(now) {
     }
   }
 
-  for (const w of state.walls) drawWall(w);
+  for (const w of walls) drawWall(ctx, w);
 
   ctx.strokeStyle = "#23262d";
   ctx.lineWidth = 3.4;
   rr(ctx, 2, 2, W - 4, H - 4, 16);
   ctx.stroke();
+}
 
-  bankHits = bankHits.filter(hit => hit.until > now);
+function draw(now) {
+  ctx.setTransform(viewScale, 0, 0, viewScale, 0, 0);
+  if (!state) return;
+  if (shake > 0.05) {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, W, H);
+    ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
+  }
+  drawField(state.walls);
+  ctx.lineCap = "round";
+
+  if (bankHits.length) bankHits = bankHits.filter(hit => hit.until > now);
   for (const {points, until} of bankHits) {
     ctx.save();
     ctx.globalAlpha = Math.min(0.9, (until-now)/800);
@@ -924,7 +982,9 @@ function draw(now) {
 
 let lastFrame = performance.now();
 function frame(now) {
-  const dt = Math.min(0.05, (now - lastFrame) / 1000);
+  framePending = false;
+  const paused = replayMode ? replay?.pausedAt != null : state?.phase === "paused";
+  const dt = paused ? 0 : Math.max(0, Math.min(0.05, (now - lastFrame) / 1000));
   lastFrame = now;
   if (replayMode && replay) advanceReplay(now);
   const k = 1 - Math.exp(-dt * 26);
@@ -954,9 +1014,10 @@ function frame(now) {
   shake *= Math.pow(0.001, dt);
   if (shake < 0.04) shake = 0;
   draw(now);
-  requestAnimationFrame(frame);
+  if (paused) return;
+  const animating = state?.phase === "playing" || fx.length || shake || bankHits.length || banner?.until > now;
+  if (replayMode ? replay?.playing : animating) requestDraw();
 }
-requestAnimationFrame(frame);
 
 // ---------- 计分板 / 历史回放 / 导出 MP4 ----------
 const celebration = document.getElementById("celebration");
@@ -1004,9 +1065,19 @@ function rankIcon(rank) {
   </svg>`;
 }
 
-function renderScoreboard() {
-  if (!state) return;
-  const rows = standings(state.tanks).map((t, i) => {
+function renderScoreboard(prev) {
+  if (sameStandings(prev, state)) {
+    // A mid-round kill changes one status dot, not the rank or its SVG crown.
+    state.tanks.forEach((t, i) => {
+      if (t.alive === prev.tanks[i].alive) return;
+      const row = scoreRows.get(t.id);
+      row.classList.toggle("dead", !t.alive && state.phase !== "idle");
+      row.querySelector(".sdot").title = t.alive ? "存活" : "淘汰";
+    });
+    return;
+  }
+  const ranked = standings(state.tanks);
+  const rows = ranked.map((t, i) => {
     const won = t.roundWins ?? t.roundsWon ?? 0;
     const drawn = t.roundsDrawn ?? 0;
     const lost = t.roundsLost ?? 0;
@@ -1016,10 +1087,9 @@ function renderScoreboard() {
       <span class="wdl" aria-label="${won}胜 ${drawn}平 ${lost}负"><b>${won}</b><b>${drawn}</b><b>${lost}</b></span>
     </div>`;
   }).join("");
-  if (rows !== lastScoreboardHtml) {
-    lastScoreboardHtml = rows;
-    scoreboardEl.innerHTML = rows || '<div class="hint">暂无选手</div>';
-  }
+  scoreboardEl.innerHTML = rows || '<div class="hint">暂无选手</div>';
+  scoreRows.clear();
+  ranked.forEach((t, i) => scoreRows.set(t.id, scoreboardEl.children[i]));
 }
 
 const REASON_LABELS = { elimination: "淘汰", timeout: "超时 · 平局", draw: "平局", manual: "手动结束 · 平局" };
@@ -1129,6 +1199,7 @@ function applyReplayFrame(reset) {
     clearAward();
     replay.killIndex = 0;
   }
+  const prev = state;
   const ns = makeReplayState(f);
   state = ns;
   const { kills, startTick } = replay;
@@ -1158,7 +1229,7 @@ function applyReplayFrame(reset) {
   banner = null;
   lastRoundEnd = null;
   lastMatchEnd = null;
-  renderHeader();
+  renderHeader(reset ? null : prev);
   updateOverlay();
 }
 
@@ -1180,12 +1251,13 @@ function advanceReplay(now) {
     replay.finished = true;
     replayPauseBtn.disabled = true;
     updateOverlay();
-    renderScoreboard();
   }
 }
 
 function restartReplay(leadMs = 0) {
   if (!replay) return;
+  requestDraw();
+  shake = 0;
   replay.idx = 0;
   replay.pausedAt = null;
   replayPauseBtn.disabled = false;
@@ -1259,6 +1331,7 @@ replayPauseBtn.addEventListener("click", () => {
     replay.pausedAt = null;
   }
   replay.playing = !replay.playing;
+  if (replay.playing) requestDraw();
   replayPauseBtn.textContent = replay.playing ? "暂停回放" : "继续回放";
   updateOverlay();
 });
@@ -1271,10 +1344,10 @@ function connect() {
   es.onopen = () => { connected = true; updateStatus(); };
   es.onerror = () => { connected = false; updateStatus(); };
   es.onmessage = (e) => {
-    let s;
-    try { s = JSON.parse(e.data); } catch { return; }
     connected = true;
     if (replayMode) return;
+    let s;
+    try { s = JSON.parse(e.data); } catch { return; }
     ingest(s);
   };
 }

@@ -26,3 +26,24 @@ export function award(kills, index, tickRate) {
   const [title, subtitle] = titles[level];
   return { title, subtitle, level };
 }
+
+// Survival is patched separately and never changes the order of the rows.
+export function sameStandings(prev, next) {
+  if (!prev || (prev.phase === "idle") !== (next.phase === "idle") ||
+      prev.tanks.length !== next.tanks.length) return false;
+  return next.tanks.every((t, i) => {
+    const p = prev.tanks[i];
+    return p.id === t.id && p.name === t.name && p.color === t.color &&
+      p.roundWins === t.roundWins && p.roundsWon === t.roundsWon &&
+      p.roundsDrawn === t.roundsDrawn && p.roundsLost === t.roundsLost;
+  });
+}
+
+export function sameControls(prev, next) {
+  const a = prev?.settings, b = next.settings;
+  if (!a || !b || prev.phase !== next.phase || prev.round !== next.round ||
+      prev.mapSeed !== next.mapSeed || a.auto !== b.auto || a.fixedMap !== b.fixedMap) return false;
+  return b.tuning.every(({ key, target, prop }) =>
+    a.pendingRules[key] === b.pendingRules[key] &&
+    prev.rules[target][prop] === next.rules[target][prop]);
+}
