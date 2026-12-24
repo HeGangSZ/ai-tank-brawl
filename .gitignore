@@ -15,3 +15,5 @@ videos/*.mp4
 videos/*.png
 videos/candidates/
 raw-videos/
+
+data/benchmarks/
