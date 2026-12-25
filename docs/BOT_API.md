@@ -434,7 +434,7 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | **开始 / 开始下一回合 / 重新开始** | 手动开始下一回合（快捷键 **空格**）；比赛打满 `rounds` 后变成「重新开始」（清零比分与回合数，从第 1 回合开始） |
 | **暂停 / 继续** | 空格或主按钮控制实时对局和连开倒计时。输入框、按钮、折叠标题、可编辑区域和回放模式保留原有按键行为 |
 | **结束本回合** | 对局进行中可点：立即结算本回合（`reason: "manual"`）；只剩 1 辆存活直接获胜，多人存活时按存活者本回合击杀数唯一最高判胜（并列/全灭平局） |
-| **分数清零** | 随时可点（回放/切换阵容时禁用，点击后需确认）：清空累计得分、击杀、命中、伤害、胜/平/负与回合数，从第 1 回合立即重新开始；保留当前阵容、地图、规则、自动连开与固定地图设置。旧对局日志仍归档在历史中，新的第 1 回合写入新的对局记录 |
+| **分数清零** | 随时可点（回放/切换阵容时禁用，点击后需确认）：清空累计得分、击杀、命中、伤害、胜/平/负与回合数，关闭当前对局，**应用当前（含待生效）规则、大逃杀/公平模式、固定地图或随机地图设置**并结束比赛，回到 `idle`（准备就绪），不自动开局；再点「开始」才从新比赛第 1 回合开始。保留当前阵容与自动连开开关；策略进程会重新启动以清空旧比赛内存，旧对局日志以 `reason:"reset"` 归档 |
 | **自动连开** | **默认打开**：回合结束 → 默认 0.5 秒倒计时 → 自动开下一回合；空闲/等待时打开会立即开局；关闭后当前回合打完就停在“等待开始” |
 | **公平模式** | 开启后每回合随机生成对称且开局全员互见的地图。锁定后可输入 1–8 位十六进制地图号，点「应用」换图 |
 | **大逃杀模式** | 观战服务默认开启；回合开始 5 秒固定倒计时后安全区从中心收缩（18 秒缩到 0，不受击杀影响），圈外每秒 10 HP 并始终显示血量。只显示/允许已适配模型（模型带「大逃杀」标记）；可重复选择同一模型。对局中切换从下一回合生效，空闲时立即生效；不回写旧回放。安全区「收缩/消失」提示显示在画面顶部小条，不挡中央战区；重复模型名自动加 `-1`/`-2` 后缀 |
@@ -462,7 +462,7 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | `POST /api/lineup` | `{"modules":["bots/versions/codex-v42.mjs", ...]}` 切换阵容：校验 2~8 个合法模块（**允许重复**），大逃杀开启时拒绝未标记 `battleRoyale:true` 的模型；启动新策略进程/引擎，关闭旧对局并回到待开始（自动连开/规则/固定地图/公平模式保留）；返回 `{ok,state}` 或错误 |
 | `GET /api/stream` | SSE 实时流，每个模拟帧一条 `data: <JSON>\n\n`。每个连接的首帧是完整状态（同 `/api/state`）；后续帧只含动态字段，`settings / bots / walls / arena / rules / timeLimit / timeoutMs / roundLimit` 仅在变化时随帧重发。请求带 `Accept-Encoding: gzip` 时响应为逐帧 flush 的 `Content-Encoding: gzip` 流（浏览器 EventSource 自动协商并解压）。接入第三方客户端时请把后续帧合并到最后一份完整状态上，或直接轮询 `/api/state` |
 | `GET /api/health` | 健康检查：`{ok,tick,round,phase,auto,fixedMap,fairMap,battleRoyale,mapSeed,rules,zone,bots[]}` |
-| `POST /api/control` | `{ "action": "start" }`：手动开始下一回合（`finished` 时清零重新开始；`playing`/`intermission`/`paused` 中返回 `started:false`）；`{ "action": "end" }`：手动结束当前回合（仅 `playing` 有效，返回 `ended`）；`{ "action": "reset" }`：清零累计比分与回合数并立即从第 1 回合重新开始（任意阶段可用，返回 `{ok:true,reset:true,phase:"playing",round:1,mapSeed}`；旧对局以 `reason:"reset"` 落盘归档）。另支持 `pause` 和 `resume`，见下文 |
+| `POST /api/control` | `{ "action": "start" }`：手动开始下一回合（`finished` 时清零重新开始；`playing`/`intermission`/`paused` 中返回 `started:false`）；`{ "action": "end" }`：手动结束当前回合（仅 `playing` 有效，返回 `ended`）；`{ "action": "reset" }`：清零累计比分与回合数、关闭当前对局，应用当前/待生效规则与地图/公平模式配置并回到 `idle` 待开始（不自动开局；任意阶段可用，返回 `{ok:true,reset:true,phase:"idle",round:0,mapSeed}`；重建策略进程与日志，旧对局以 `reason:"reset"` 归档；随后 `start` 从第 1 回合开始）。另支持 `pause` 和 `resume`，见下文 |
 | `POST /api/settings` | 见下 |
 | `GET /api/benchmark` / `POST /api/benchmark` | 套件信息 / 自测评测（见第 7.3 节） |
 | `POST /api/validate` | 策略校验（见第 7.2 节） |

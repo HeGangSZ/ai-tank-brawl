@@ -34,7 +34,7 @@ node server.mjs
 
 1. Leave the terminal open and visit [your local arena](http://127.0.0.1:3000).
 2. Keep the starting lineup or expand **出战坦克** above Start. Search by name, author or version. Use ＋ and × to pick 2–8 tanks, then click 应用阵容. Switching ends the match and clears its standings.
-3. **Press Space or click 开始.** Press Space again to pause or resume, even between rounds. Auto-play (自动连开) is on by default, with 0.5 seconds between rounds. Switch it off to take things one round at a time. Click 分数清零 at any time to clear cumulative scores and round counts and restart from round 1 (lineup, map and settings are kept; old rounds stay in history).
+3. **Press Space or click 开始.** Press Space again to pause or resume, even between rounds. Auto-play (自动连开) is on by default, with 0.5 seconds between rounds. Switch it off to take things one round at a time. Click 分数清零 at any time to clear cumulative scores and round counts, apply the current (including pending) rules and map settings, and end the current match back at “准备就绪”; press 开始 to begin round 1 of a fresh match (lineup is kept; old rounds stay in history).
 
 ## Why you'll like it
 

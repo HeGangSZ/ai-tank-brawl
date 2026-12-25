@@ -649,7 +649,7 @@ endBtn.addEventListener("click", async () => {
 });
 resetScoresBtn.addEventListener("click", async () => {
   if (resetScoresBtn.disabled || replayMode || applying || posting) return;
-  if (!window.confirm("确定清零当前比分，并从第 1 回合重新开始？")) return;
+  if (!window.confirm("确定清零比分、应用当前设置并结束当前比赛？")) return;
   resetScoresBtn.disabled = true;
   await postJson("/api/control", { action: "reset" });
   if (state) syncControls();

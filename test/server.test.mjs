@@ -282,14 +282,26 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   assert.equal(ordinary.fairMap, false);
   assert.deepEqual(ordinary.walls, generateMap(ordinary.mapSeed).walls);
 
-  await t.test("分数清零：清零累计比分与回合数，从第 1 回合重新开始", async () => {
-    await settings({ auto:false, fixedMap:true, fairMap:true, mapSeed:0x123456 });
-    // 先保证从干净的第 1 回合开始，再制造一个平局统计与第 2 回合。
+  await t.test("分数清零：应用新配置、清零统计并结束比赛", async () => {
+    await settings({ auto:false, fixedMap:true, fairMap:true, mapSeed:0x123456, rules:{ speed:215 } });
+    // 先结束当前对局：清零统计、应用待生效配置，停在待开始而不是自动开局。
     const firstReset = await send("/api/control", { action:"reset" });
     assert.equal(firstReset.status, 200);
     assert.equal(firstReset.body.reset, true);
-    assert.equal(firstReset.body.phase, "playing");
-    assert.equal(firstReset.body.round, 1);
+    assert.equal(firstReset.body.phase, "idle");
+    assert.equal(firstReset.body.round, 0);
+    const idle = await state();
+    assert.equal(idle.phase, "idle");
+    assert.equal(idle.round, 0);
+    assert.equal(idle.rules.tank.speed, 215);
+    assert.equal(idle.settings.pendingRules.speed, 215);
+    assert.equal(idle.mapSeed, 0x123456);
+    assert.deepEqual(idle.walls, generateMap(0x123456, { fairMap:true }).walls);
+    assert.ok(idle.tanks.every((t) =>
+      t.score === 0 && t.kills === 0 && t.damage === 0 && t.hits === 0 &&
+      (t.roundWins ?? 0) === 0 && (t.roundsDrawn ?? 0) === 0 && (t.roundsLost ?? 0) === 0));
+    // 再制造一个平局统计与第 2 回合，然后在局中清零并切换下一套配置。
+    await send("/api/control", { action:"start" });
     await send("/api/control", { action:"end" }); // 全员存活手动结束 → 平局
     const drawn = await state();
     assert.equal(drawn.tanks.every((t) => (t.roundsDrawn ?? 0) === 1), true);
@@ -297,24 +309,32 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
     const before = await state();
     assert.equal(before.phase, "playing");
     assert.equal(before.round, 2);
-    assert.ok(before.tanks.every((t) => (t.roundsDrawn ?? 0) === 1));
+    await settings({ fixedMap:false, fairMap:true, rules:{ speed:225 } });
     const reset = await send("/api/control", { action:"reset" });
     assert.equal(reset.status, 200);
     assert.equal(reset.body.ok, true);
     assert.equal(reset.body.reset, true);
-    assert.equal(reset.body.phase, "playing");
-    assert.equal(reset.body.round, 1);
+    assert.equal(reset.body.phase, "idle");
+    assert.equal(reset.body.round, 0);
     const after = await state();
-    assert.equal(after.phase, "playing");
-    assert.equal(after.round, 1);
+    assert.equal(after.phase, "idle");
+    assert.equal(after.round, 0);
     assert.equal(after.lastRoundEnd, null);
-    assert.equal(after.mapSeed, before.mapSeed);
-    assert.deepEqual(after.walls, before.walls);
+    assert.equal(after.rules.tank.speed, 225);
+    assert.equal(after.settings.fixedMap, false);
     assert.equal(after.settings.auto, false);
-    assert.equal(after.settings.fixedMap, true);
+    assert.notEqual(after.mapSeed, before.mapSeed);
+    assert.deepEqual(after.walls, generateMap(after.mapSeed, { fairMap:true }).walls);
     assert.ok(after.tanks.every((t) =>
       t.score === 0 && t.kills === 0 && t.damage === 0 && t.hits === 0 &&
       (t.roundWins ?? 0) === 0 && (t.roundsDrawn ?? 0) === 0 && (t.roundsLost ?? 0) === 0));
+    // 下一次开始才真正进入新比赛第 1 回合，并沿用刚应用的新规则。
+    assert.equal((await send("/api/control", { action:"start" })).body.started, true);
+    const started = await state();
+    assert.equal(started.phase, "playing");
+    assert.equal(started.round, 1);
+    assert.equal(started.rules.tank.speed, 225);
+    assert.deepEqual(started.walls, generateMap(started.mapSeed, { fairMap:true }).walls);
   });
 
   await t.test("重新加载服务恢复锁定的公平图，比赛重开应用待选地图号", async () => {

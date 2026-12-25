@@ -692,16 +692,30 @@ async function handleControl(req, res) {
   }
   if (body.action === "reset" && Object.keys(body).length === 1) {
     switching = true;
+    let nextBots;
     try {
+      // 重新创建干净的策略进程，避免新比赛又从第 1 回合开始时沿用旧内存。
+      const specs = runtimes.map((rt) => rt.spec.module
+        ? { module: moduleName(rt), name: rt.name, color: rt.color }
+        : { cmd: rt.spec.cmd, name: rt.name, color: rt.color });
+      nextBots = await createBots(specs, { timeoutMs });
+      if (shuttingDown || nextBots.some((rt) => rt.dead)) throw new Error("策略进程已停止");
+      // 应用当前（含待生效）规则、公平模式与固定地图设置，只预览新比赛，不自动开局。
+      const map = mapForSeed(fixedSeed ?? nextRandomSeed(currentSeed));
+      const nextEngine = createEngine(nextBots, map.walls, map.seed);
       await matchLogger.close(engine, "reset");
-      engine.restartMatch();
+      for (const rt of runtimes) rt.stop();
+      runtimes = nextBots;
+      engine = nextEngine;
+      currentSeed = map.seed;
+      currentFairMap = fairMap;
       roundKills = [];
       pendingCommands = null;
       matchLogger = createLogger(matchLogger.chain);
-      matchLogger.beginRound(engine, { fairMap: currentFairMap });
       broadcast();
       sendJson(res, 200, { ok: true, reset: true, phase: engine.phase, round: engine.round, mapSeed: currentSeed });
     } catch (err) {
+      if (nextBots && runtimes !== nextBots) for (const rt of nextBots) rt.stop();
       sendJson(res, 500, { error: "比分清零失败：" + (err && err.message ? err.message : err) });
     } finally {
       acc = 0;

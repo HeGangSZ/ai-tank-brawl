@@ -1,5 +1,18 @@
 # Changelog · AI Tank Brawl
 
+## 2.26.0 — 2026-12-25
+
+- Fixed 分数清零 semantics per user correction: it now clears all scores and
+  **ends the current match** instead of immediately starting round 1. It
+  applies the current (including pending) rules, battle-royale/fair-mode
+  and fixed/random map settings, rebuilds a fresh engine and fresh strategy
+  processes (so per-round model memory cannot leak into the new match),
+  closes the old match log as `reason:"reset"`, and leaves the server in
+  `idle` (准备就绪) with round 0 and zeroed stats. Pressing 开始 then starts
+  round 1 of the new match. Button tooltip/confirm and API docs updated;
+  server tests cover applied rules/map, idle state, zero stats and next
+  start.
+
 ## 2.25.0 — 2026-12-25
 
 - Added a `分数清零` button under the start/end controls and a matching
