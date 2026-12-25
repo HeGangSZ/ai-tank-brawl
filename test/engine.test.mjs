@@ -705,10 +705,9 @@ test("本回合击杀实时累计、阵亡者不参与判胜、下一回合清�
 test("可选大逃杀模式默认关闭，开启后规则、快照和观测都有安全区", () => {
   assert.equal(RULES.zone.enabled, false);
   assert.equal(RULES.zone.damagePerSecond, 10);
-  assert.equal(RULES.zone.damageMax, 30);
   assert.equal(RULES.zone.finalRadius, 0);
-  assert.equal(RULES.zone.shrinkTime, 30);
-  assert.equal(RULES.zone.triggerAfter, 0);
+  assert.equal(RULES.zone.triggerAfter, 5);
+  assert.equal(RULES.zone.shrinkTime, 18);
   assert.ok(Object.isFrozen(RULES.zone));
   const off = makeRules();
   assert.equal(off.zone.enabled, false);
@@ -720,7 +719,6 @@ test("可选大逃杀模式默认关闭，开启后规则、快照和观测都�
   assert.equal(custom.zone.triggerAfter, 2);
   assert.equal(custom.zone.shrinkTime, 3);
   assert.equal(custom.zone.damagePerSecond, 50);
-  assert.equal(custom.zone.damageMax, 50);
   assert.equal(makeRules({ battleRoyale: false, zone: { enabled: true } }).zone.enabled, false);
   const e = new GameEngine({ bots: makeBots(2), rules: on });
   const z = e.observationFor(0).zone;
@@ -817,31 +815,4 @@ test("大逃杀默认终圈半径为0：安全区消失后只有圆心安全，�
   assert.equal(e.tanks[0].hp, 100);
   assert.ok(e.tanks[1].hp < 100);
   assert.equal(e.tanks[0].alive, true);
-});
-
-test("大逃杀：开局即开始缩圈，圈伤随收缩进度从10线性升到30", () => {
-  const e = new GameEngine({
-    bots: makeBots(2),
-    rules: makeRules({ battleRoyale: true, zone: { triggerAfter: 0, shrinkTime: 0.4, initialRadius: 640, finalRadius: 0, damagePerSecond: 10, damageMax: 30 }, timeLimit: 60 }),
-  });
-  Object.assign(e.tanks[0], { x: 450, y: 450 });
-  Object.assign(e.tanks[1], { x: 850, y: 850 });
-  const start = e.observationFor(0).zone;
-  assert.equal(start.phase, "waiting");
-  assert.equal(start.timeToShrink, 0);
-  assert.equal(start.damagePerSecond, 10);
-  assert.equal(start.damageMax, 30);
-  e.step(DT, [idle, idle]);
-  assert.equal(e.zone.phase, "shrinking");
-  assert.ok(e.events.some((ev) => ev.type === "zoneStart"));
-  for (let i = 0; i < 11; i++) e.step(DT, [idle, idle]); // 12/24 帧，进度约 0.5
-  const half = e.observationFor(0).zone.damagePerSecond;
-  assert.ok(half > 18 && half < 22, `mid damage=${half}`);
-  for (let i = 0; i < 20; i++) e.step(DT, [idle, idle]);
-  const fin = e.observationFor(0).zone;
-  assert.equal(fin.phase, "final");
-  assert.equal(fin.radius, 0);
-  assert.equal(fin.damagePerSecond, 30);
-  assert.equal(e.tanks[0].hp, 100);
-  assert.ok(e.tanks[1].hp < 100);
 });

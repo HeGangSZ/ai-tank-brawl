@@ -1,21 +1,24 @@
 # Changelog · AI Tank Brawl
 
-## 2.20.0 — 2026-12-25
+## 2.21.0 — 2026-12-25
 
-- Battle royale now starts shrinking immediately at round start
-  (`triggerAfter=0`) and takes 30s to shrink from radius 640 to 0. Outside
-  damage ramps linearly with shrink progress from 10 HP/s to 30 HP/s
-  (`damageMax=30`); `obs.zone.damagePerSecond` reports the current value and
-  `damageMax` the upper bound.
-- 300-game default-lineup check: average 10.76s, median 9.57s, P90 20.73s,
-  max 24.1s, no timeouts or ≥30s rounds, 3 all-dead draws; hit rate 3.42%,
-  low-kill (≤1 kill) winners fell from 46.6% to 40.1%. No round in the sample
-  reached the 30s final radius because fights end first.
-- Model split narrowed under the new rhythm (Codex v41 25.3% vs DeepSeek v57
-  24.2% per-copy); retraining both adapters for the new timing is the next
-  step if the old hierarchy needs to be restored.
-- UI hint, BOT_API, README and tests updated; added ramp/zone observation
-  coverage.
+- Rolled back the v2.20.0 immediate-shrink / ramping-damage experiment and
+  micro-adjusted the v2.19.0 rules instead: shrink now starts after a 5s
+  countdown (was 10s) and takes 18s to shrink from radius 640 to 0 (was
+  11.13s). Zone damage stays constant 10 HP/s; final radius 0, intermission
+  0.5s and default lineup are unchanged.
+- 300-game benchmark: average 12.70s, median 11.46s, P90 23.58s, max 28.02s;
+  0 timeouts, 5 all-dead draws; 32 rounds reach final radius, 33 zone kills;
+  hit rate 2.82%. Win shares per copy: Codex v41 31.7% / DeepSeek v57
+  17.5%, versus 35.3% / 13.7% in v2.19 and 25.3% / 24.2% in v2.20.
+- v2.20.0 tag remains for history; UI hints, docs, BOT_API and tests updated.
+
+## 2.20.0 — 2026-12-25 (superseded by 2.21.0)
+
+- Experiment: shrink starts immediately over 30s with zone damage ramping
+  10→30 HP/s. 300-game benchmark: average 10.76s, P90 20.73s, 3 all-dead
+  draws, hit rate 3.42%, but model win shares collapsed toward parity.
+- Reverted in 2.21.0 after confirming the loss of win-rate separation.
 
 ## 2.19.0 — 2026-12-25
 
