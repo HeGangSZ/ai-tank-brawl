@@ -33,16 +33,17 @@ export const RULES = Object.freeze({
     timeLimit: 60,       // 回合时限（秒）
     intermission: 0.5,     // s，回合间隔（自动连开倒计时）
   }),
-  // 可选「大逃杀模式」：回合开始 triggerAfter 秒后，安全区从 initialRadius
-  // 向中心持续缩到 finalRadius（默认 0，即安全区消失）；圈外每秒受到 damagePerSecond 点伤害。
+  // 可选「大逃杀模式」：回合开始即按 shrinkTime 从 initialRadius 持续缩到
+  // finalRadius（0，安全区消失）；圈外伤害随缩圈进度从 damagePerSecond 线性升到 damageMax。
   // 圆心固定为场地中心；坦克/子弹仍按原规则移动和反弹，安全区不是墙。
   zone: Object.freeze({
     enabled: false,
     initialRadius: 640,
     finalRadius: 0,
-    triggerAfter: 10,
-    shrinkTime: 11.13, // 640→0 匀速：约 8s 到 180，约 11.13s 到 0
+    triggerAfter: 0,
+    shrinkTime: 30,
     damagePerSecond: 10,
+    damageMax: 30,
   }),
   score: Object.freeze({
     hit: 10,             // 命中一次
@@ -117,8 +118,17 @@ function normalizeZone(input = {}) {
   const triggerAfter = clamp(finite(Number(input.triggerAfter), R.triggerAfter), 0, 600);
   const shrinkTime = clamp(finite(Number(input.shrinkTime), R.shrinkTime), 0.1, 120);
   const damagePerSecond = clamp(finite(Number(input.damagePerSecond), R.damagePerSecond), 0.1, 500);
+  const damageMax = clamp(Math.max(damagePerSecond, finite(Number(input.damageMax), R.damageMax)), damagePerSecond, 500);
   const r3 = (v) => Math.round(v * 1000) / 1000;
-  return { enabled, initialRadius: r3(initialRadius), finalRadius: r3(finalRadius), triggerAfter: r3(triggerAfter), shrinkTime: r3(shrinkTime), damagePerSecond: r3(damagePerSecond) };
+  return { enabled, initialRadius: r3(initialRadius), finalRadius: r3(finalRadius), triggerAfter: r3(triggerAfter), shrinkTime: r3(shrinkTime), damagePerSecond: r3(damagePerSecond), damageMax: r3(damageMax) };
+}
+
+// 大逃杀圈伤：随缩圈进度从基础值线性升到上限。
+function zoneDamagePerSecond(z, radius) {
+  if (!z.enabled) return z.damagePerSecond;
+  const span = z.initialRadius - z.finalRadius;
+  const progress = span > 1e-9 ? clamp((z.initialRadius - radius) / span, 0, 1) : 1;
+  return z.damagePerSecond + (z.damageMax - z.damagePerSecond) * progress;
 }
 
 // 从完整规则里取出可调参数的扁平值（给界面/接口显示）。
@@ -626,7 +636,8 @@ export class GameEngine {
       triggerAfter: z.triggerAfter,
       timeToShrink: r3(timeToShrink),
       shrinkRemaining: r3(shrinkRemaining),
-      damagePerSecond: z.damagePerSecond,
+      damagePerSecond: r3(zoneDamagePerSecond(z, st.radius)),
+      damageMax: z.damageMax,
     };
   }
 
@@ -636,7 +647,7 @@ export class GameEngine {
     const cx = ARENA.width / 2;
     const cy = ARENA.height / 2;
     const r3 = (v) => Math.round(v * 1000) / 1000;
-    // 固定倒计时：回合开始 triggerAfter 秒后准时开始缩圈，击杀不会重置。
+    // 固定倒计时：回合开始 triggerAfter 秒后（默认 0 即开局立即）开始缩圈，击杀不会重置。
     if (st.phase === "waiting") {
       if (this.roundTime + 1e-9 >= Z.triggerAfter) {
         st.phase = "shrinking";
@@ -655,7 +666,7 @@ export class GameEngine {
       }
     }
     if (st.phase === "shrinking" || st.phase === "final") {
-      const dps = Z.damagePerSecond * dt;
+      const dps = zoneDamagePerSecond(Z, st.radius) * dt;
       for (const t of this.tanks) {
         if (!t.alive || Math.hypot(t.x - cx, t.y - cy) <= st.radius) continue;
         t.hp = Math.max(0, t.hp - dps);

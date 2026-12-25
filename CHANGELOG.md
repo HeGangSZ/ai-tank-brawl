@@ -1,5 +1,22 @@
 # Changelog · AI Tank Brawl
 
+## 2.20.0 — 2026-12-25
+
+- Battle royale now starts shrinking immediately at round start
+  (`triggerAfter=0`) and takes 30s to shrink from radius 640 to 0. Outside
+  damage ramps linearly with shrink progress from 10 HP/s to 30 HP/s
+  (`damageMax=30`); `obs.zone.damagePerSecond` reports the current value and
+  `damageMax` the upper bound.
+- 300-game default-lineup check: average 10.76s, median 9.57s, P90 20.73s,
+  max 24.1s, no timeouts or ≥30s rounds, 3 all-dead draws; hit rate 3.42%,
+  low-kill (≤1 kill) winners fell from 46.6% to 40.1%. No round in the sample
+  reached the 30s final radius because fights end first.
+- Model split narrowed under the new rhythm (Codex v41 25.3% vs DeepSeek v57
+  24.2% per-copy); retraining both adapters for the new timing is the next
+  step if the old hierarchy needs to be restored.
+- UI hint, BOT_API, README and tests updated; added ramp/zone observation
+  coverage.
+
 ## 2.19.0 — 2026-12-25
 
 - Battle royale zone no longer stops at radius 180. The default final radius

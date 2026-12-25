@@ -1,6 +1,6 @@
 {
   "name": "ai-tank-brawl",
-  "version": "2.19.0",
+  "version": "2.20.0",
   "private": false,
   "type": "module",
   "description": "AI Tank Brawl — Pick your tanks, watch shells ricochet around corners and see whose AI survives the crossfire.",

@@ -20,7 +20,7 @@
 
 > **公平模式（默认关闭）**：观战页在「固定地图」下方开启。公平图用种子生成 16 或 24 段墙，每组墙由同一线段旋转和镜像得到，满足正方形的全部 8 种对称变换（D4）。生成器检查全部 8 个出生点的 28 条连线，确保到每段墙中线的最短距离大于墙半径加 8 px，包含圆头。2–8 车开局均无遮挡，不改变出生分配、朝向和物理规则。保证仅针对开局墙体视线，同线的车辆仍能拦截炮弹。最多尝试 16 组布局，耗尽后使用已校验的对称保底图。复现要同时指定模式和种子，回放始终使用记录中的墙体。
 
-> **大逃杀模式（可选，观战服务默认开启）**：观战页「公平模式」下方的独立开关（默认开启，可关闭），或 `POST /api/settings {"battleRoyale":false}`。开启后，**回合开始 10 秒后**（固定倒计时，击杀不会重置）以场地中心 `(450,450)` 为圆心、初始半径 640px 的安全区会持续线性收缩到半径 0（约 8 秒到 180px、约 11.13 秒完全消失）；收缩期间和达到最终半径后，位于安全区外的所有存活坦克每秒受到 10 点伤害（安全区半径 0 时圆心以外都不安全）；开启时观战页始终显示所有存活坦克的血量条（即使一击必杀也显示）；圈伤害持续扣血，不来自子弹，也不计入任何人的击杀/命中/伤害。缩圈一旦开始，本轮即使再发生击杀也会继续收缩到底；安全区不是墙，坦克和子弹都能穿过，只是圈外会掉血。击杀事件里圈杀为 `type:"kill", shooterId:null, bulletId:null, cause:"zone"`，不计入 `roundKills`、连杀或击杀奖励；只剩 1 辆（无论子弹还是圈伤害造成）或全灭仍按原回合结算。关闭时 `rules.zone.enabled=false`，不产生任何圈伤害/事件。
+> **大逃杀模式（可选，观战服务默认开启）**：观战页「公平模式」下方的独立开关（默认开启，可关闭），或 `POST /api/settings {"battleRoyale":false}`。开启后，**回合开始即**（`triggerAfter=0`，不受击杀影响）以场地中心 `(450,450)` 为圆心、初始半径 640px 的安全区会在 30 秒内持续线性收缩到半径 0（安全区完全消失）；圈外存活坦克所受伤害随缩圈进度从 **10 HP/s 线性升到 30 HP/s**（半径 0 时圆心以外都不安全，且伤害为 30 HP/s）；开启时观战页始终显示所有存活坦克的血量条（即使一击必杀也显示）；圈伤害持续扣血，不来自子弹，也不计入任何人的击杀/命中/伤害。缩圈一旦开始，本轮即使再发生击杀也会继续收缩到底；安全区不是墙，坦克和子弹都能穿过，只是圈外会掉血。击杀事件里圈杀为 `type:"kill", shooterId:null, bulletId:null, cause:"zone"`，不计入 `roundKills`、连杀或击杀奖励；只剩 1 辆（无论子弹还是圈伤害造成）或全灭仍按原回合结算。关闭时 `rules.zone.enabled=false`，不产生任何圈伤害/事件。
 >
 > **模型标记与阵容限制**：模型可在 `meta.battleRoyale = true` 声明自己已适配大逃杀模式（会读取 `obs.zone` 并做进圈/圈边决策）。观战服务在大逃杀开启时：① 阵容列表只显示这些已适配模型并在模型上标注「大逃杀」；② `POST /api/lineup` 拒绝任何未标记模型；③ `POST /api/settings {"battleRoyale":true}` 在当前阵容含未适配模型时拒绝开启。大逃杀关闭时所有模型都可选。**同一模型可以在阵容中重复出现**（默认四车即两辆 Codex · v41 + 两辆 DeepSeek · v57），引擎按不同实例运行，互不影响。
 
@@ -161,7 +161,7 @@ node validate.mjs --cmd "python3 bots/example-python.py"
 | 开火冷却 | **0.25 s**（可调 0.15~2 s；所有坦克相同，连续按 `fire` 也不会更快；无弹药限制） |
 | 子弹 | 速度 **850 px/s**（可调 120~900），半径 4.5 px，伤害 100（可调 5~400）；默认可反弹 3 次（可调 0~6），总射程 1600 px（可调 200~2400）；撞墙/边界镜面反射并扣 1 次反弹次数，次数用完后再撞墙消失，飞行距离达到射程也消失；**默认伤害 100 = 血量 100，一击必杀** |
 | 回合时长 | 默认 **60 s**（可调 10~300 s，步进 5 s），无加时；自动连开时回合间隔默认 0.5 s（可调 0.5~10 s）；进行中可由观战页「结束本回合」/ `POST /api/control {"action":"end"}` 手动结束；中间不清空累计得分 |
-| **大逃杀模式（可选）** | 观战服务默认开启（`battleRoyale=true`）；底层 `RULES.zone.enabled` 默认 false、由服务启动/设置显式传入 true，直接调用 `makeRules()` 的库/评测默认关闭。开启后回合开始 **10 s** 固定倒计时触发（不受击杀影响），圆心 `(450,450)`，安全区半径 **640 → 0 px**（约 8 s 到 180，约 11.13 s 完全消失），缩圈 **11.13 s**，圈外 **10 HP/s**；开启时强制显示血条。数值是规则常量，不占 11 个滑条参数，本轮结果以 `obs.zone` 为准 |
+| **大逃杀模式（可选）** | 观战服务默认开启（`battleRoyale=true`）；底层 `RULES.zone.enabled` 默认 false、由服务启动/设置显式传入 true，直接调用 `makeRules()` 的库/评测默认关闭。开启后回合开始**立即缩圈**（`triggerAfter=0`，不受击杀影响），圆心 `(450,450)`，安全区半径 **640 → 0 px**，缩圈 **30 s**，圈外伤害随缩圈进度 **10 → 30 HP/s**；开启时强制显示血条。数值是规则常量，不占 11 个滑条参数，本轮结果以 `obs.zone` 为准 |
 | 出生点 | 8 个固定位置（四角 `(130,130),(770,130),(770,770),(130,770)` + 四边中点）。按人数规划并每回合随机洗牌：2 人随机对角；3 人随机三角；4 人四角全用；5 人四角+随机 1 个边中点；6 人四角+随机一对**相对**边中点；7 人四角+随机 3 个边中点；8 人全部 8 个位置。地图生成保证所有出生位对坦克连通 |
 | 人数 | 2 ~ 8 个策略，自由混战（各自为战，没有队友） |
 | 击杀/受伤 | 子弹只伤害发射者以外的存活坦克；阵亡后本回合不再行动/开火 |
@@ -235,7 +235,7 @@ node validate.mjs --cmd "python3 bots/example-python.py"
 | `bullets` | array | 场上所有子弹 |
 | `scores` | `{ [id]: number }` | 每个坦克当前累计得分 |
 | `aliveCount` | number | 当前存活坦克数 |
-| `zone` | object | **大逃杀安全区状态**（关闭时 `enabled:false, phase:"off"`）。字段：`enabled, x, y, radius, initialRadius, finalRadius, phase, shrinking, triggerAfter, timeToShrink, shrinkRemaining, damagePerSecond`；`phase` 为 `off / waiting / shrinking / final`。`triggerAfter` 是从回合开始到缩圈启动的固定倒计时秒数；`waiting` 时 `timeToShrink` 是距缩圈开始的剩余秒数（= triggerAfter - roundTime，击杀不会重置）；`shrinking` 时 `shrinkRemaining` 是剩余缩圈秒数；`radius` 是当前（实时）安全区半径，圈外即 `Math.hypot(me.x-zone.x, me.y-zone.y) > zone.radius`（存活时每秒掉 `damagePerSecond`） |
+| `zone` | object | **大逃杀安全区状态**（关闭时 `enabled:false, phase:"off"`）。字段：`enabled, x, y, radius, initialRadius, finalRadius, phase, shrinking, triggerAfter, timeToShrink, shrinkRemaining, damagePerSecond, damageMax`；`phase` 为 `off / waiting / shrinking / final`。`triggerAfter` 是从回合开始到缩圈启动的固定倒计时秒数（默认 0，即开局立刻开始）；`waiting` 时 `timeToShrink` 是距缩圈开始的剩余秒数（= triggerAfter - roundTime，击杀不会重置）；`shrinking` 时 `shrinkRemaining` 是剩余缩圈秒数；`radius` 是当前（实时）安全区半径，圈外即 `Math.hypot(me.x-zone.x, me.y-zone.y) > zone.radius`；`damagePerSecond` 是当前圈外每秒伤害（随缩圈进度线性上升），`damageMax` 是缩到最终半径时的伤害上限；当前圈伤 = 基础 `rules.zone.damagePerSecond` + (`damageMax` − 基础值) × 缩圈进度，缩圈进度 = (`initialRadius` − `radius`) / (`initialRadius` − `finalRadius`) |
 
 `walls[i]`：`{ x1, y1, x2, y2, t }` —— 圆心在线段 `(x1,y1)-(x2,y2)` 上、半径 `t/2` 的胶囊（圆头墙），`t` 为粗细。判断离线/测距请用线段距离减去 `t/2`，不要当矩形用；`kit.mjs` 已封装。
 
@@ -246,7 +246,7 @@ node validate.mjs --cmd "python3 bots/example-python.py"
   tank:   { radius: 16, maxHp: 100, speed: 200, reverseFactor: 0.65, turnSpeed: 3.3, turretSpeed: 4.4, fireCooldown: 0.25 },
   bullet: { speed: 850, radius: 4.5, damage: 100, bounces: 3, range: 1600 },
   round:  { timeLimit: 60, intermission: 0.5 },
-  zone:   { enabled: true, initialRadius: 640, finalRadius: 0, triggerAfter: 10, shrinkTime: 11.13, damagePerSecond: 10 },
+  zone:   { enabled: true, initialRadius: 640, finalRadius: 0, triggerAfter: 0, shrinkTime: 30, damagePerSecond: 10, damageMax: 30 },
   score:  { hit: 10, kill: 50, survive: 100 } }
 ```
 
@@ -436,7 +436,7 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | **结束本回合** | 对局进行中可点：立即结算本回合（`reason: "manual"`）；只剩 1 辆存活直接获胜，多人存活时按存活者本回合击杀数唯一最高判胜（并列/全灭平局） |
 | **自动连开** | **默认打开**：回合结束 → 默认 0.5 秒倒计时 → 自动开下一回合；空闲/等待时打开会立即开局；关闭后当前回合打完就停在“等待开始” |
 | **公平模式** | 开启后每回合随机生成对称且开局全员互见的地图。锁定后可输入 1–8 位十六进制地图号，点「应用」换图 |
-| **大逃杀模式** | 观战服务默认开启；回合开始 10 秒固定倒计时后安全区从中心收缩（不受击杀影响），圈外每秒 10 HP 并始终显示血量。只显示/允许已适配模型（模型带「大逃杀」标记）；可重复选择同一模型。对局中切换从下一回合生效，空闲时立即生效；不回写旧回放 |
+| **大逃杀模式** | 观战服务默认开启；回合开始即从中心收缩（30 秒缩到 0，不受击杀影响），圈外伤害随收缩从 10 升到 30 HP/s 并始终显示血量。只显示/允许已适配模型（模型带「大逃杀」标记）；可重复选择同一模型。对局中切换从下一回合生效，空闲时立即生效；不回写旧回放 |
 | **固定地图** | 勾选后每回合沿用当前地图（初始为默认图 #000000；随机回合中勾选则锁住当前随机图）；取消勾选后下一回合重新随机 |
 | **坦克参数（默认折叠）** | 11 个滑条 + 数字输入：移动速度、车体转向、炮塔转速、开火间隔、子弹速度、子弹伤害、坦克血量、反弹次数、子弹射程、回合时限、连开间隔；改动下一回合生效，带“待生效”标记 |
 | **恢复默认** | 全部参数恢复默认值（默认伤害 100 = 血量 100 一击必杀；反弹 3 次、射程 1600、回合时限 60 秒；无加时） |
