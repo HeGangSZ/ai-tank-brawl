@@ -1,5 +1,17 @@
 # Changelog · AI Tank Brawl
 
+## 2.25.0 — 2026-12-25
+
+- Added a `分数清零` button under the start/end controls and a matching
+  `POST /api/control {"action":"reset"}` action. Clicking it asks for
+  confirmation, zeroes all cumulative stats (score, kills, hits, damage,
+  wins/draws/losses, round count), closes the current match log as
+  `reason:"reset"`, and immediately starts a fresh round 1 on the same map
+  and with the same lineup/rules/settings. Old match logs remain in history.
+- The button is disabled during replay and lineup switching; server tests
+  cover the reset response, zeroed stats, round 1 restart, preserved map
+  and settings, and history log chaining.
+
 ## 2.24.0 — 2026-12-25
 
 - Default lineup now uses four distinct battle-royale-adapted versions instead

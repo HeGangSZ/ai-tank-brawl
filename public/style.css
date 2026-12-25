@@ -205,6 +205,7 @@ details[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
 .panel svg { width: 19px; fill: none; stroke: var(--gold); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
 .tiny-badge, .badge { background: var(--badge-bg); color: var(--badge-text); border-radius: 7px; padding: 2px 8px; font-size: 12px; }
 .actions { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin: 4px 0 14px; }
+.score-reset-btn { grid-column: 1 / -1; width: 100%; min-height: 34px; }
 .primary-btn, #lineupApply, #replayExitBtn {
   color: var(--primary-text); background: linear-gradient(110deg, var(--primary-grad-a), var(--primary-grad-b)); border-color: transparent;
 }

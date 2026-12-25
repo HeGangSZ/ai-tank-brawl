@@ -14,6 +14,7 @@ const overlayCardEl = document.getElementById("overlayCard");
 const statusEl = document.getElementById("status");
 const startBtn = document.getElementById("startBtn");
 const endBtn = document.getElementById("endBtn");
+const resetScoresBtn = document.getElementById("resetScoresBtn");
 const autoToggle = document.getElementById("autoToggle");
 const fixedMapToggle = document.getElementById("fixedMapToggle");
 const fairMapToggle = document.getElementById("fairMapToggle");
@@ -586,6 +587,7 @@ function syncControls() {
     setStartLabel(replayMode ? "历史回放中…" : "切换阵容中…");
     startBtn.disabled = true;
     endBtn.disabled = true;
+    resetScoresBtn.disabled = true;
     autoToggle.disabled = true;
     fixedMapToggle.disabled = true;
     fairMapToggle.disabled = true;
@@ -614,6 +616,7 @@ function syncControls() {
   setStartLabel(label + "（空格）");
   startBtn.disabled = false;
   endBtn.disabled = state.phase !== "playing";
+  resetScoresBtn.disabled = false;
   mapSeedLabel.textContent = seedLabel(state.mapSeed);
   const mode = s.fixedMap ? "固定" : state.mapSeed ? "随机" : state.fairMap ? "预览" : "默认";
   mapModeLabel.textContent = (state.fairMap ? "公平 · " : "") + mode;
@@ -642,6 +645,13 @@ endBtn.addEventListener("click", async () => {
   if (endBtn.disabled) return;
   endBtn.disabled = true;
   await postJson("/api/control", { action: "end" });
+  if (state) syncControls();
+});
+resetScoresBtn.addEventListener("click", async () => {
+  if (resetScoresBtn.disabled || replayMode || applying || posting) return;
+  if (!window.confirm("确定清零当前比分，并从第 1 回合重新开始？")) return;
+  resetScoresBtn.disabled = true;
+  await postJson("/api/control", { action: "reset" });
   if (state) syncControls();
 });
 autoToggle.addEventListener("change", () => {

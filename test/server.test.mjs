@@ -282,6 +282,41 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   assert.equal(ordinary.fairMap, false);
   assert.deepEqual(ordinary.walls, generateMap(ordinary.mapSeed).walls);
 
+  await t.test("分数清零：清零累计比分与回合数，从第 1 回合重新开始", async () => {
+    await settings({ auto:false, fixedMap:true, fairMap:true, mapSeed:0x123456 });
+    // 先保证从干净的第 1 回合开始，再制造一个平局统计与第 2 回合。
+    const firstReset = await send("/api/control", { action:"reset" });
+    assert.equal(firstReset.status, 200);
+    assert.equal(firstReset.body.reset, true);
+    assert.equal(firstReset.body.phase, "playing");
+    assert.equal(firstReset.body.round, 1);
+    await send("/api/control", { action:"end" }); // 全员存活手动结束 → 平局
+    const drawn = await state();
+    assert.equal(drawn.tanks.every((t) => (t.roundsDrawn ?? 0) === 1), true);
+    assert.equal((await send("/api/control", { action:"start" })).body.started, true);
+    const before = await state();
+    assert.equal(before.phase, "playing");
+    assert.equal(before.round, 2);
+    assert.ok(before.tanks.every((t) => (t.roundsDrawn ?? 0) === 1));
+    const reset = await send("/api/control", { action:"reset" });
+    assert.equal(reset.status, 200);
+    assert.equal(reset.body.ok, true);
+    assert.equal(reset.body.reset, true);
+    assert.equal(reset.body.phase, "playing");
+    assert.equal(reset.body.round, 1);
+    const after = await state();
+    assert.equal(after.phase, "playing");
+    assert.equal(after.round, 1);
+    assert.equal(after.lastRoundEnd, null);
+    assert.equal(after.mapSeed, before.mapSeed);
+    assert.deepEqual(after.walls, before.walls);
+    assert.equal(after.settings.auto, false);
+    assert.equal(after.settings.fixedMap, true);
+    assert.ok(after.tanks.every((t) =>
+      t.score === 0 && t.kills === 0 && t.damage === 0 && t.hits === 0 &&
+      (t.roundWins ?? 0) === 0 && (t.roundsDrawn ?? 0) === 0 && (t.roundsLost ?? 0) === 0));
+  });
+
   await t.test("重新加载服务恢复锁定的公平图，比赛重开应用待选地图号", async () => {
     await settings({fairMap:true, fixedMap:true, mapSeed:0xffffffff});
     server.close();

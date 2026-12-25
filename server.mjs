@@ -690,7 +690,27 @@ async function handleControl(req, res) {
     sendJson(res, 200, { ok: true, ended, phase: engine.phase, round: engine.round });
     return;
   }
-  sendJson(res, 400, { error: "未知 action，目前支持 start / pause / resume / end" });
+  if (body.action === "reset" && Object.keys(body).length === 1) {
+    switching = true;
+    try {
+      await matchLogger.close(engine, "reset");
+      engine.restartMatch();
+      roundKills = [];
+      pendingCommands = null;
+      matchLogger = createLogger(matchLogger.chain);
+      matchLogger.beginRound(engine, { fairMap: currentFairMap });
+      broadcast();
+      sendJson(res, 200, { ok: true, reset: true, phase: engine.phase, round: engine.round, mapSeed: currentSeed });
+    } catch (err) {
+      sendJson(res, 500, { error: "比分清零失败：" + (err && err.message ? err.message : err) });
+    } finally {
+      acc = 0;
+      lastTime = performance.now();
+      switching = false;
+    }
+    return;
+  }
+  sendJson(res, 400, { error: "未知 action，目前支持 start / pause / resume / end / reset" });
 }
 
 async function handleSettings(req, res) {
