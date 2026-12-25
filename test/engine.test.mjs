@@ -192,7 +192,7 @@ test("策略观测只含公开快照，改动观测不影响引擎", () => {
   const obs = e.observationFor(0);
   assert.deepEqual(
     Object.keys(obs).sort(),
-    ["aliveCount", "arena", "bullets", "dt", "enemies", "mapSeed", "me", "phase", "round", "roundTime", "rules", "scores", "tick", "time", "timeLeft", "walls"].sort()
+    ["aliveCount", "arena", "bullets", "dt", "enemies", "mapSeed", "me", "phase", "round", "roundTime", "rules", "scores", "tick", "time", "timeLeft", "walls", "zone"].sort()
   );
   assert.equal(obs.enemies.length, 1);
   assert.equal("cooldown" in obs.enemies[0], false); // 不暴露对手内部冷却
@@ -201,8 +201,11 @@ test("策略观测只含公开快照，改动观测不影响引擎", () => {
   obs.me.hp = 1e9;
   obs.enemies[0].hp = 0;
   obs.scores.b1 = 1e9;
+  assert.equal(obs.zone.enabled, false);
+  obs.zone.radius = 99999;
   assert.equal(JSON.stringify(e.snapshot().tanks), before);
   assert.equal(e.stats.b1.score, 0);
+  assert.equal(e.snapshot().zone.radius, 0);
   assert.equal(JSON.parse(JSON.stringify(obs)).me.speed, RULES.tank.speed);
 });
 
@@ -696,4 +699,101 @@ test("本回合击杀实时累计、阵亡者不参与判胜、下一回合清�
   assert.equal(g2.lastRoundEnd.reason, "timeout");
   assert.equal(g2.lastRoundEnd.winnerId, "b1");
   assert.equal(g2.lastRoundEnd.decidedBy, "kills");
+});
+
+
+test("可选大逃杀模式默认关闭，开启后规则、快照和观测都有安全区", () => {
+  assert.equal(RULES.zone.enabled, false);
+  assert.ok(Object.isFrozen(RULES.zone));
+  const off = makeRules();
+  assert.equal(off.zone.enabled, false);
+  const on = makeRules({ battleRoyale: true });
+  assert.equal(on.zone.enabled, true);
+  const custom = makeRules({ zone: { enabled: true, initialRadius: 900, finalRadius: 50, triggerAfter: 2, shrinkTime: 3, damagePerSecond: 50 } });
+  assert.equal(custom.zone.initialRadius, 700);
+  assert.equal(custom.zone.finalRadius, 50);
+  assert.equal(custom.zone.triggerAfter, 2);
+  assert.equal(custom.zone.shrinkTime, 3);
+  assert.equal(custom.zone.damagePerSecond, 50);
+  assert.equal(makeRules({ battleRoyale: false, zone: { enabled: true } }).zone.enabled, false);
+  const e = new GameEngine({ bots: makeBots(2), rules: on });
+  const z = e.observationFor(0).zone;
+  assert.equal(z.enabled, true);
+  assert.equal(z.phase, "waiting");
+  assert.equal(z.radius, RULES.zone.initialRadius);
+  assert.equal(z.x, 450);
+  assert.equal(z.y, 450);
+  assert.equal(z.timeToShrink, RULES.zone.triggerAfter);
+  assert.equal(e.snapshot().zone.enabled, true);
+  const offGame = new GameEngine({ bots: makeBots(2) });
+  for (let i = 0; i < 40; i++) offGame.step(DT, [idle, idle]);
+  assert.equal(offGame.observationFor(0).zone.phase, "off");
+  assert.equal(offGame.observationFor(0).zone.radius, 0);
+  assert.equal(offGame.events.some(ev => ev.type.startsWith("zone")), false);
+});
+
+test("大逃杀：无击杀触发缩圈，圈外持续掉血并被安全区击杀，圈内不受伤害", () => {
+  const e = new GameEngine({
+    bots: makeBots(2),
+    rules: makeRules({ zone: { enabled: true, triggerAfter: 0, shrinkTime: 0.25, initialRadius: 640, finalRadius: 180, damagePerSecond: 120 }, timeLimit: 60 }),
+  });
+  Object.assign(e.tanks[0], { x: 450, y: 450 });
+  Object.assign(e.tanks[1], { x: 850, y: 850 });
+  let seenStart = false, seenFinal = false, zoneKills = 0, playerKills = 0;
+  for (let i = 0; i < 120 && e.phase === "playing"; i++) {
+    e.step(DT, [idle, idle]);
+    seenStart ||= e.events.some(ev => ev.type === "zoneStart");
+    seenFinal ||= e.events.some(ev => ev.type === "zoneFinal");
+    zoneKills += e.events.filter(ev => ev.type === "kill" && ev.cause === "zone").length;
+    playerKills += e.events.filter(ev => ev.type === "kill" && ev.cause !== "zone").length;
+  }
+  assert.ok(seenStart);
+  assert.ok(seenFinal);
+  assert.equal(zoneKills, 1);
+  assert.equal(playerKills, 0);
+  assert.equal(e.tanks[0].alive, true);
+  assert.equal(e.tanks[0].hp, 100);
+  assert.equal(e.tanks[1].alive, false);
+  assert.equal(e.stats.b1.deaths, 1);
+  assert.equal(e.stats.b0.kills, 0);
+  assert.equal(e.lastRoundEnd.reason, "elimination");
+  assert.equal(e.lastRoundEnd.winnerId, "b0");
+  assert.equal(e.lastRoundEnd.decidedBy, "elimination");
+});
+
+test("大逃杀：击杀重置无击杀计时，缩圈开始后即使再击杀也继续到底", () => {
+  const e = new GameEngine({
+    bots: makeBots(3),
+    rules: makeRules({ zone: { enabled: true, triggerAfter: 0.6, shrinkTime: 0.5, initialRadius: 640, finalRadius: 180, damagePerSecond: 20 }, timeLimit: 60 }),
+  });
+  Object.assign(e.tanks[0], { x: 400, y: 40, angle: 0, turretAngle: 0 });
+  Object.assign(e.tanks[1], { x: 470, y: 40, angle: Math.PI, turretAngle: 0 });
+  Object.assign(e.tanks[2], { x: 450, y: 450, angle: 0, turretAngle: 0 });
+  let killed = false;
+  for (let i = 0; i < 10; i++) {
+    e.step(DT, [{ throttle: 0, turn: 0, turret: 0, fire: true }, idle, idle]);
+    if (e.events.some(ev => ev.type === "kill" && ev.shooterId === "b0")) { killed = true; break; }
+  }
+  assert.equal(killed, true);
+  assert.equal(e.phase, "playing");
+  assert.equal(e.observationFor(0).zone.phase, "waiting");
+  assert.ok(e.zone.noKillTime < 0.1);
+  for (let i = 0; i < 30; i++) e.step(DT, [idle, idle, idle]);
+  assert.equal(e.observationFor(0).zone.phase, "waiting");
+  assert.equal(e.events.some(ev => ev.type === "zoneStart"), false);
+  let started = false;
+  for (let i = 0; i < 12; i++) {
+    e.step(DT, [idle, idle, idle]);
+    started ||= e.events.some(ev => ev.type === "zoneStart");
+  }
+  assert.equal(started, true);
+  assert.equal(e.observationFor(0).zone.phase, "shrinking");
+  // 若此刻发生一次击杀，正在进行的缩圈不停止（开始后本轮到底）。
+  const before = e.zone.radius;
+  e.events = [];
+  // 缩圈开始后，注入玩家击杀事件再走一帧，仍应继续收缩或已到最终圈。
+  e.events.push({ type: "kill", shooterId: "b0", targetId: "b2" });
+  e.step(DT, [idle, idle, idle]);
+  assert.ok(["shrinking", "final"].includes(e.observationFor(0).zone.phase));
+  assert.ok(e.zone.radius <= before);
 });

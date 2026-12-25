@@ -58,6 +58,17 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   const state = async () => (await send("/api/state",{},"GET")).body;
   const settings = body => send("/api/settings",body);
   assert.equal((await state()).fairMap, false);
+  assert.equal((await state()).settings.battleRoyale, false);
+  assert.equal((await state()).rules.zone.enabled, false);
+  assert.equal((await state()).zone.enabled, false);
+  assert.equal((await settings({battleRoyale:1})).status, 400);
+  const royalePreview = (await settings({battleRoyale:true})).body;
+  assert.equal(royalePreview.settings.battleRoyale, true);
+  assert.equal(royalePreview.current.battleRoyale, true);
+  assert.equal((await state()).rules.zone.enabled, true);
+  assert.equal((await state()).zone.enabled, true);
+  await settings({battleRoyale:false});
+  assert.equal((await state()).rules.zone.enabled, false);
   assert.equal((await settings({fairMap:1})).status, 400);
   assert.equal((await settings({fairMap:true, mapSeed:12})).status, 400);
   assert.equal((await settings({fairMap:true, fixedMap:true, mapSeed:-1})).status, 400);

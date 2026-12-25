@@ -105,6 +105,7 @@ const mapFile = process.env.TANK_MAP_SETTINGS || path.join(ROOT, "data", "fair-m
 const validSeed = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
 let fairMap = false;
 let fixedSeed = null;
+let battleRoyale = false;
 try {
   const saved = JSON.parse(await readFile(mapFile, "utf8"));
   fairMap = saved?.fairMap === true;
@@ -128,11 +129,12 @@ function saveMapSettings(enabled, seed) {
 let currentFairMap = fairMap;
 let currentSeed = fixedSeed ?? 0;
 let pendingRules = { ...DEFAULT_TUNING };
+const buildRules = () => makeRules({ ...pendingRules, battleRoyale });
 
 const createEngine = (bots, walls, mapSeed = currentSeed) => new GameEngine({
   bots: bots.map((rt) => ({ id: rt.id, name: rt.name, color: rt.color })),
   roundLimit: args.rounds,
-  rules: makeRules(pendingRules),
+  rules: buildRules(),
   walls,
   mapSeed,
   autoStart: false,
@@ -162,6 +164,7 @@ function makeSnapshotData() {
   snap.settings = {
     auto: autoMode,
     fixedMap: fixedSeed !== null, fairMap, fixedSeed,
+    battleRoyale,
     mapSeed: currentSeed,
     pendingRules: { ...pendingRules },
     defaults: { ...DEFAULT_TUNING },
@@ -251,7 +254,7 @@ function startNextRound() {
   if (!["idle", "waiting", "finished"].includes(engine.phase)) return false;
   const wasFinished = engine.phase === "finished";
   const map = mapForSeed(fixedSeed ?? nextRandomSeed(currentSeed));
-  engine.configure({ rules: makeRules(pendingRules), walls: map.walls, mapSeed: map.seed });
+  engine.configure({ rules: buildRules(), walls: map.walls, mapSeed: map.seed });
   currentSeed = map.seed;
   currentFairMap = fairMap;
   if (wasFinished) {
@@ -282,7 +285,7 @@ async function tickOnce() {
     pendingCommands = null;
     engine.step(dt, commands);
     for (const { type, shooterId, targetId } of engine.events) {
-      if (type === "kill") roundKills.push({ tick: engine.tick, shooterId, targetId });
+      if (type === "kill" && shooterId) roundKills.push({ tick: engine.tick, shooterId, targetId });
     }
     matchLogger.ingest(engine);
     if (engine.phase === "intermission" && !autoMode) {
@@ -671,14 +674,14 @@ async function handleControl(req, res) {
 
 async function handleSettings(req, res) {
   if (req.method !== "POST") {
-    sendJson(res, 405, { error: "请用 POST /api/settings，body 例：{\"auto\":true} 或 {\"rules\":{\"speed\":220}} 或 {\"resetRules\":true}" });
+    sendJson(res, 405, { error: "请用 POST /api/settings，body 例：{\"auto\":true} 或 {\"rules\":{\"speed\":220}} 或 {\"battleRoyale\":true} 或 {\"resetRules\":true}" });
     return;
   }
   const body = await readJsonBody(req, res);
   if (!body) return;
   if (switching) return sendJson(res, 409, { error: "正在切换阵容" });
 
-  if (Object.keys(body).some(k => !["auto","fixedMap","fairMap","mapSeed","rules","resetRules"].includes(k))) {
+  if (Object.keys(body).some(k => !["auto","fixedMap","fairMap","mapSeed","rules","resetRules","battleRoyale"].includes(k))) {
     return sendJson(res, 400, { error:"未知设置字段" });
   }
   // 先校验所有字段，再统一应用
@@ -699,6 +702,10 @@ async function handleSettings(req, res) {
   }
   const nextFair = body.fairMap ?? fairMap;
   const nextSeed = next.fixedMap ? body.mapSeed ?? fixedSeed ?? currentSeed : null;
+  if (body.battleRoyale !== undefined && typeof body.battleRoyale !== "boolean") {
+    return sendJson(res, 400, { error: "battleRoyale 必须是 true/false" });
+  }
+  const nextBattleRoyale = body.battleRoyale ?? battleRoyale;
   let nextRules = { ...pendingRules };
   if (body.resetRules === true) nextRules = { ...DEFAULT_TUNING };
   else if (body.resetRules !== undefined && body.resetRules !== false) {
@@ -724,6 +731,7 @@ async function handleSettings(req, res) {
   }
   fixedSeed = nextSeed;
   fairMap = nextFair;
+  battleRoyale = nextBattleRoyale;
   const autoWas = autoMode;
   pendingRules = nextRules;
   autoMode = next.auto;
@@ -731,7 +739,7 @@ async function handleSettings(req, res) {
   // 参数：空闲时立即同步到预览；对局中/间隔中只影响下一回合
   if (engine.phase === "idle") {
     const map = mapForSeed(fixedSeed ?? currentSeed);
-    engine.configure({ rules: makeRules(pendingRules), walls: map.walls, mapSeed: map.seed });
+    engine.configure({ rules: buildRules(), walls: map.walls, mapSeed: map.seed });
     currentSeed = map.seed;
     currentFairMap = fairMap;
   }
@@ -748,6 +756,7 @@ async function handleSettings(req, res) {
     settings: {
       auto: autoMode,
       fixedMap: fixedSeed !== null, fairMap, fixedSeed,
+      battleRoyale,
       mapSeed: currentSeed,
       pendingRules: { ...pendingRules },
     },
@@ -757,6 +766,7 @@ async function handleSettings(req, res) {
       fairMap: currentFairMap,
       mapSeed: engine.mapSeed,
       rules: tuningValues(engine.rules),
+      battleRoyale: engine.rules.zone.enabled,
     },
   });
 }
@@ -1018,6 +1028,8 @@ async function handle(req, res) {
       fixedMap: fixedSeed !== null, fairMap: currentFairMap,
       mapSeed: engine.mapSeed,
       rules: tuningValues(engine.rules),
+      battleRoyale: engine.rules.zone.enabled,
+      zone: engine.snapshot().zone,
       bots: runtimes.map((rt) => ({ id: rt.id, name: rt.name, dead: rt.dead, errors: rt.errors, timeouts: rt.timeouts })),
     });
     return;

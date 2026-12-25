@@ -44,6 +44,8 @@ export function sameControls(prev, next) {
   if (!a || !b || prev.phase !== next.phase || prev.round !== next.round ||
       prev.fairMap !== next.fairMap || a.fairMap !== b.fairMap || a.fixedSeed !== b.fixedSeed ||
       prev.mapSeed !== next.mapSeed || a.auto !== b.auto || a.fixedMap !== b.fixedMap) return false;
+  if (a.battleRoyale !== b.battleRoyale ||
+      prev.rules.zone?.enabled !== next.rules.zone?.enabled) return false;
   return b.tuning.every(({ key, target, prop }) =>
     a.pendingRules[key] === b.pendingRules[key] &&
     prev.rules[target][prop] === next.rules[target][prop]);

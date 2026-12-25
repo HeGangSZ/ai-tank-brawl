@@ -33,6 +33,17 @@ export const RULES = Object.freeze({
     timeLimit: 60,       // 回合时限（秒）
     intermission: 1.5,     // s，回合间隔（自动连开倒计时）
   }),
+  // 可选「大逃杀模式」：连续 triggerAfter 秒无击杀后，安全区从 initialRadius
+  // 向中心缩到 finalRadius；圈外每秒受到 damagePerSecond 点伤害。默认关闭。
+  // 圆心固定为场地中心；坦克/子弹仍按原规则移动和反弹，安全区不是墙。
+  zone: Object.freeze({
+    enabled: false,
+    initialRadius: 640,
+    finalRadius: 180,
+    triggerAfter: 10,
+    shrinkTime: 8,
+    damagePerSecond: 20,
+  }),
   score: Object.freeze({
     hit: 10,             // 命中一次
     kill: 50,            // 击毁一辆
@@ -73,6 +84,7 @@ export function makeRules(overrides = {}) {
     tank: { ...RULES.tank },
     bullet: { ...RULES.bullet },
     round: { ...RULES.round },
+    zone: { ...RULES.zone },
     score: { ...RULES.score },
   };
   if (overrides && typeof overrides === "object") {
@@ -85,8 +97,28 @@ export function makeRules(overrides = {}) {
       v = Math.max(meta.min, Math.min(meta.max, v));
       rules[meta.target][meta.prop] = Math.round(v * 1000) / 1000;
     }
+    // 可选大逃杀模式：enabled 为布尔值，其余字段为固定规则常量（不是滑条参数）。
+    if (overrides.zone && typeof overrides.zone === "object") {
+      rules.zone = normalizeZone({ ...rules.zone, ...overrides.zone });
+    }
+    if (overrides.battleRoyale !== undefined) {
+      rules.zone = normalizeZone({ ...rules.zone, enabled: overrides.battleRoyale === true });
+    }
   }
   return rules;
+}
+
+function normalizeZone(input = {}) {
+  const R = RULES.zone;
+  const finite = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
+  const enabled = input.enabled === true;
+  const initialRadius = clamp(finite(Number(input.initialRadius), R.initialRadius), 80, 700);
+  const finalRadius = clamp(finite(Number(input.finalRadius), R.finalRadius), 20, initialRadius - 20);
+  const triggerAfter = clamp(finite(Number(input.triggerAfter), R.triggerAfter), 0, 600);
+  const shrinkTime = clamp(finite(Number(input.shrinkTime), R.shrinkTime), 0.1, 120);
+  const damagePerSecond = clamp(finite(Number(input.damagePerSecond), R.damagePerSecond), 0.1, 500);
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  return { enabled, initialRadius: r3(initialRadius), finalRadius: r3(finalRadius), triggerAfter: r3(triggerAfter), shrinkTime: r3(shrinkTime), damagePerSecond: r3(damagePerSecond) };
 }
 
 // 从完整规则里取出可调参数的扁平值（给界面/接口显示）。
@@ -104,10 +136,11 @@ function normalizeRules(input) {
       tank: { ...RULES.tank, ...(input.tank || {}) },
       bullet: { ...RULES.bullet, ...(input.bullet || {}) },
       round: { ...RULES.round, ...(input.round || {}) },
+      zone: { ...RULES.zone, ...(input.zone || {}) },
     };
     const flat = {};
     for (const [key, meta] of Object.entries(TUNING)) flat[key] = merged[meta.target][meta.prop];
-    return makeRules(flat);
+    return makeRules({ ...flat, zone: merged.zone, ...(input.battleRoyale !== undefined ? { battleRoyale: input.battleRoyale } : {}) });
   }
   return makeRules(input);
 }
@@ -290,6 +323,7 @@ export class GameEngine {
   }
 
   #previewIdle() {
+    this.#resetZone();
     this.round = 0;
     this.phase = "idle";
     this.roundTime = 0;
@@ -317,6 +351,7 @@ export class GameEngine {
     this.phaseTime = 0;
     this.bullets = [];
     this.events = [];
+    this.#resetZone();
     const spawns = [];
     const roundSpawns = spawnForRound(this.tanks.length, this.round, this.mapSeed);
     for (const t of this.tanks) {
@@ -538,8 +573,11 @@ export class GameEngine {
     }
     this.bullets = aliveBullets;
 
-    // 6) 回合结算
+    // 6) 可选的大逃杀安全区
     this.roundTime += dt;
+    if (this.zone.phase !== "off") this.#stepZone(dt);
+
+    // 7) 回合结算
     const alive = this.tanks.filter((t) => t.alive);
     let winner = null;
     let reason = null;
@@ -557,6 +595,87 @@ export class GameEngine {
 
     this.tick += 1;
     this.time += dt;
+  }
+
+  #resetZone() {
+    const z = this.rules.zone;
+    this.zone = {
+      phase: z.enabled ? "waiting" : "off",
+      radius: z.enabled ? z.initialRadius : 0,
+      noKillTime: 0,
+      shrinkElapsed: 0,
+    };
+  }
+
+  #zoneView() {
+    const z = this.rules.zone;
+    const st = this.zone;
+    const waiting = st.phase === "waiting";
+    const shrinking = st.phase === "shrinking";
+    const timeToShrink = waiting ? Math.max(0, z.triggerAfter - st.noKillTime) : 0;
+    const shrinkRemaining = shrinking ? Math.max(0, z.shrinkTime - st.shrinkElapsed) : 0;
+    const r3 = (v) => Math.round(v * 1000) / 1000;
+    return {
+      enabled: z.enabled,
+      x: ARENA.width / 2,
+      y: ARENA.height / 2,
+      radius: r3(st.radius),
+      initialRadius: z.initialRadius,
+      finalRadius: z.finalRadius,
+      phase: st.phase,
+      shrinking,
+      triggerAfter: z.triggerAfter,
+      noKillTime: waiting ? r3(Math.min(st.noKillTime, z.triggerAfter)) : 0,
+      timeToShrink: r3(timeToShrink),
+      shrinkRemaining: r3(shrinkRemaining),
+      damagePerSecond: z.damagePerSecond,
+    };
+  }
+
+  #stepZone(dt) {
+    const Z = this.rules.zone;
+    const st = this.zone;
+    const cx = ARENA.width / 2;
+    const cy = ARENA.height / 2;
+    const r3 = (v) => Math.round(v * 1000) / 1000;
+    // 玩家击杀会重置「连续无击杀」计时；一旦开始缩圈，本轮就继续到底。
+    const playerKill = this.events.some((e) => e.type === "kill" && e.cause !== "zone");
+    if (st.phase === "waiting") {
+      if (playerKill) st.noKillTime = 0;
+      else st.noKillTime += dt;
+      if (st.noKillTime + 1e-9 >= Z.triggerAfter) {
+        st.phase = "shrinking";
+        st.noKillTime = Z.triggerAfter;
+        st.shrinkElapsed = 0;
+        this.events.push({ type: "zoneStart", x: cx, y: cy, radius: Z.initialRadius, time: r3(this.roundTime) });
+      }
+    }
+    if (st.phase === "shrinking") {
+      st.shrinkElapsed = Math.min(Z.shrinkTime, st.shrinkElapsed + dt);
+      const p = Z.shrinkTime > 0 ? st.shrinkElapsed / Z.shrinkTime : 1;
+      st.radius = Z.initialRadius + (Z.finalRadius - Z.initialRadius) * p;
+      if (st.shrinkElapsed >= Z.shrinkTime - 1e-9) {
+        st.radius = Z.finalRadius;
+        st.phase = "final";
+        this.events.push({ type: "zoneFinal", x: cx, y: cy, radius: Z.finalRadius, time: r3(this.roundTime) });
+      }
+    }
+    if (st.phase === "shrinking" || st.phase === "final") {
+      const dps = Z.damagePerSecond * dt;
+      for (const t of this.tanks) {
+        if (!t.alive || Math.hypot(t.x - cx, t.y - cy) <= st.radius) continue;
+        t.hp = Math.max(0, t.hp - dps);
+        if (t.hp <= 1e-9) {
+          t.hp = 0;
+          t.alive = false;
+          this.stats[t.id].deaths += 1;
+          this.events.push({
+            type: "kill", x: t.x, y: t.y, targetId: t.id, shooterId: null,
+            bulletId: null, bouncesUsed: 0, color: t.color, cause: "zone",
+          });
+        }
+      }
+    }
   }
 
   #finishRound(reason, winner, decidedBy = null) {
@@ -638,6 +757,7 @@ export class GameEngine {
       })),
       scores: this.scoreMap(),
       aliveCount: this.tanks.filter((t) => t.alive).length,
+      zone: this.#zoneView(),
     };
   }
 
@@ -679,6 +799,7 @@ export class GameEngine {
         bouncesLeft: b.bouncesLeft, traveled: r(b.traveled), range: b.range,
       })),
       scores: this.scoreMap(),
+      zone: this.#zoneView(),
       lastRoundEnd: this.lastRoundEnd,
       events: this.events,
     };

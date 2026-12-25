@@ -17,6 +17,7 @@ const endBtn = document.getElementById("endBtn");
 const autoToggle = document.getElementById("autoToggle");
 const fixedMapToggle = document.getElementById("fixedMapToggle");
 const fairMapToggle = document.getElementById("fairMapToggle");
+const battleRoyaleToggle = document.getElementById("battleRoyaleToggle");
 const seedForm = document.getElementById("seedForm");
 const fixedSeed = document.getElementById("fixedSeed");
 const mapSeedLabel = document.getElementById("mapSeedLabel");
@@ -291,7 +292,13 @@ function updateStatus() {
     if (state.phase === "idle") text = `● 待开始 · ${state.tanks.length} 辆坦克已就绪 · ${mode} · ${mapMode}`;
     else if (state.phase === "paused") text = "已暂停 · 按空格继续";
     else if (state.phase === "playing") {
-      text = `● 实时对局 · ${state.tanks.filter(t => t.alive).length} 辆存活 · 回合 ${state.timeLimit} 秒 · 到点按存活击杀判胜`;
+      const z = state.zone;
+      const zoneText = z?.enabled
+        ? z.phase === "waiting" ? ` · 大逃杀安全区 ${Math.max(0, Math.ceil(z.timeToShrink))}s 后缩圈`
+          : z.phase === "shrinking" ? " · 大逃杀缩圈中"
+          : z.phase === "final" ? " · 大逃杀安全区" : ""
+        : "";
+      text = `● 实时对局 · ${state.tanks.filter(t => t.alive).length} 辆存活 · 回合 ${state.timeLimit} 秒 · 到点按存活击杀判胜${zoneText}`;
     } else if (state.phase === "intermission") text = `● 回合间隔 · 下一回合自动开始 · ${mode} · ${mapMode}`;
     else if (state.phase === "waiting") text = `● 等待开始下一回合 · ${mode} · ${mapMode}`;
     else if (state.phase === "finished") text = "■ 比赛结束 · 点击「重新开始」再打一场";
@@ -447,6 +454,11 @@ function syncTunables() {
     applyHint.classList.add("warn");
     return;
   }
+  if (!!settings.battleRoyale !== !!(state.rules.zone?.enabled)) {
+    applyHint.textContent = "下一回合" + (settings.battleRoyale ? "开启" : "关闭") + "大逃杀模式";
+    applyHint.classList.add("warn");
+    return;
+  }
   if (state.phase === "idle") {
     applyHint.textContent = "点击「开始」按当前参数开局；修改立即生效";
     applyHint.classList.remove("warn");
@@ -574,6 +586,7 @@ function syncControls() {
     autoToggle.disabled = true;
     fixedMapToggle.disabled = true;
     fairMapToggle.disabled = true;
+    battleRoyaleToggle.disabled = true;
     if (replayMode) fairMapToggle.checked = !!state.fairMap;
     seedForm.hidden = true;
     resetRulesBtn.disabled = true;
@@ -583,7 +596,9 @@ function syncControls() {
   autoToggle.disabled = false;
   fixedMapToggle.disabled = false;
   fairMapToggle.disabled = false;
+  battleRoyaleToggle.disabled = false;
   fairMapToggle.checked = !!s.fairMap;
+  battleRoyaleToggle.checked = !!s.battleRoyale;
   seedForm.hidden = !s.fixedMap;
   if (document.activeElement !== fixedSeed) fixedSeed.value = seedLabel(s.fixedSeed ?? state.mapSeed).slice(1);
   for (const { range, number } of tuneInputs.values()) { range.disabled = false; number.disabled = false; }
@@ -634,6 +649,9 @@ fixedMapToggle.addEventListener("change", () => {
 });
 fairMapToggle.addEventListener("change", () => {
   postJson("/api/settings", { fairMap: fairMapToggle.checked });
+});
+battleRoyaleToggle.addEventListener("change", () => {
+  postJson("/api/settings", { battleRoyale: battleRoyaleToggle.checked });
 });
 seedForm.addEventListener("submit", event => {
   event.preventDefault();
@@ -780,6 +798,8 @@ function ingest(s) {
     else if (ev.type === "bounce") handleEvent(ev, colorOf(ev.ownerId));
     else if (ev.type === "wallHit") handleEvent(ev, "#4b5563");
     else if (ev.type === "roundStart") banner = { text: `ROUND ${ev.round}`, start: now, until: now + 1400 };
+    else if (ev.type === "zoneStart") banner = { text: "安全区收缩", start: now, until: now + 1100 };
+    else if (ev.type === "zoneFinal") banner = { text: "最终安全区", start: now, until: now + 1100 };
     else if (ev.type === "roundEnd") lastRoundEnd = ev;
     else if (ev.type === "matchEnd") lastMatchEnd = ev;
   }
@@ -1054,6 +1074,30 @@ function paintField(ctx, walls) {
   ctx.stroke();
 }
 
+function drawZone(now) {
+  const z = state?.zone;
+  if (!z || !z.enabled || z.phase === "off") return;
+  const x = Number(z.x) || W / 2;
+  const y = Number(z.y) || H / 2;
+  const radius = Math.max(0, Number(z.radius) || 0);
+  const active = z.phase === "shrinking" || z.phase === "final";
+  ctx.save();
+  if (radius < Math.hypot(W, H)) {
+    ctx.beginPath();
+    ctx.rect(0, 0, W, H);
+    ctx.arc(x, y, radius, 0, TAU);
+    ctx.fillStyle = active ? "rgba(220,38,38,.13)" : "rgba(245,158,11,.04)";
+    ctx.fill("evenodd");
+  }
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, TAU);
+  ctx.strokeStyle = active ? "rgba(239,68,68,.92)" : "rgba(245,158,11,.85)";
+  ctx.lineWidth = active ? 3 : 2;
+  if (z.phase === "waiting") ctx.setLineDash([10, 8]);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function draw(now) {
   ctx.setTransform(viewScale, 0, 0, viewScale, 0, 0);
   if (!state) return;
@@ -1063,6 +1107,7 @@ function draw(now) {
     ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
   }
   drawField(state.walls);
+  drawZone(now);
   ctx.lineCap = "round";
 
   if (bankHits.length) bankHits = bankHits.filter(hit => hit.until > now);
@@ -1365,6 +1410,18 @@ function makeReplayState(frameData) {
     timeLimit: rec.timeLimit || rec.rules.round.timeLimit,
     arena: { width: rec.rules.width, height: rec.rules.height },
     walls: rec.walls, rules: rec.rules, mapSeed: rec.mapSeed, fairMap: !!rec.fairMap,
+    zone: (() => {
+      const rz = rec.rules.zone;
+      const zf = frameData.z;
+      if (!rz?.enabled) return { enabled: false, phase: "off", radius: 0 };
+      const phase = Array.isArray(zf) ? zf[1] : "waiting";
+      return {
+        enabled: true, x: (rec.rules.width || W) / 2, y: (rec.rules.height || H) / 2,
+        radius: Array.isArray(zf) ? zf[0] : rz.initialRadius,
+        initialRadius: rz.initialRadius, finalRadius: rz.finalRadius, phase,
+        shrinking: phase === "shrinking", damagePerSecond: rz.damagePerSecond,
+      };
+    })(),
     tanks, bullets,
     scores: Object.fromEntries(tanks.map((t) => [t.id, t.score])),
     lastRoundEnd: null, events: [], bots: [],

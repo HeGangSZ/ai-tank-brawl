@@ -56,11 +56,13 @@ export class MatchLogger {
     if (!log || !Array.isArray(log.frames)) return;
     const r1 = (v) => Math.round(v * 10) / 10;
     const r3 = (v) => Math.round(v * 1000) / 1000;
-    log.frames.push({
+    const frame = {
       t: r2(engine.roundTime),
       tks: engine.tanks.map((t) => [r1(t.x), r1(t.y), r3(t.angle), r3(t.turretAngle), t.alive ? 1 : 0, Math.round(t.hp)]),
       bs: engine.bullets.map((b) => [r1(b.x), r1(b.y), Math.round(b.vx), Math.round(b.vy), b.bouncesLeft < engine.rules.bullet.bounces ? 1 : 0]),
-    });
+    };
+    if (engine.zone && engine.zone.phase !== "off") frame.z = [r1(engine.zone.radius), engine.zone.phase];
+    log.frames.push(frame);
     log.lastFrameTick = engine.tick;
   }
 

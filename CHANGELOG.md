@@ -1,5 +1,24 @@
 # Changelog · AI Tank Brawl
 
+## 2.15.0 — 2026-12-25
+
+- Added an optional **battle royale mode** (大逃杀模式, off by default). After
+  10 seconds without a kill, a safe zone centered at (450,450) shrinks linearly
+  from radius 640 to 180 over 8 seconds; surviving tanks outside take 20 HP/s.
+  The zone is not a wall: movement and shells pass through, only HP is affected.
+  Kills reset the no-kill timer before shrinking starts; once shrinking starts it
+  runs to the end of the round. Zone kills have `shooterId:null`/`cause:"zone"`
+  and do not count as player kills or kill streaks. At most one survivor, timeout
+  kill-leader settlement and scoring are unchanged.
+- Engine exposes live `zone` state in every observation, snapshot and health
+  response (`obs.zone`: enabled, x, y, radius, phase, noKillTime, timeToShrink,
+  shrinkRemaining, damagePerSecond, initial/final radius); snapshots, SSE, match
+  logs and replay frames record the zone so history replays render it. Added the
+  sidebar toggle, API setting (`battleRoyale`), safe-zone overlay/status and
+  tests. Default rules and model lineup are unchanged when the mode is off.
+- Version/tests update. Existing models can read `obs.zone` but need iteration
+  to learn to enter the zone and contest the endgame; the mode stays optional.
+
 ## 2.14.0 — 2026-12-25
 
 - Replaced the 2.13 max-fire/max-shell "fast-cadence" defaults with a
