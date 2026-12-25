@@ -189,7 +189,7 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   assert.equal(changed.current.mapSeed,0);
   assert.equal(changed.current.rules.speed,200);
   assert.equal(changed.settings.pendingRules.speed,230);
-  assert.equal(changed.current.rules.intermission,1.5);
+  assert.equal(changed.current.rules.intermission,0.5);
   assert.equal(changed.settings.pendingRules.intermission,2.5);
   await settings({auto:false});
   assert.equal((await send("/api/control",{action:"end"})).body.ended,true);

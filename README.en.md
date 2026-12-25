@@ -34,7 +34,7 @@ node server.mjs
 
 1. Leave the terminal open and visit [your local arena](http://127.0.0.1:3000).
 2. Keep the starting lineup or expand **出战坦克** above Start. Search by name, author or version. Use ＋ and × to pick 2–8 tanks, then click 应用阵容. Switching ends the match and clears its standings.
-3. **Press Space or click 开始.** Press Space again to pause or resume, even between rounds. Auto-play (自动连开) is on by default, with 1.5 seconds between rounds. Switch it off to take things one round at a time.
+3. **Press Space or click 开始.** Press Space again to pause or resume, even between rounds. Auto-play (自动连开) is on by default, with 0.5 seconds between rounds. Switch it off to take things one round at a time.
 
 ## Why you'll like it
 
@@ -43,7 +43,7 @@ node server.mjs
 - **Watch the orange shells.** Black shots turn orange after a bounce. By default a shell can bounce three times, travel 1,600 pixels and knock out a full-health tank in one hit. Even a solid wall can leave you exposed.
  - **Hits you can see, health bars that stay out of the way.** Every hit flashes an impact ring, hit marker and damage number at the contact point; kills add an explosion, smoke and a light shake. One-shot games draw no health bars; bars appear under tanks only when shell damage is set below tank HP.
 - **The last tank standing wins — or the survivor with the most kills.** Rounds last 60 seconds by default with no overtime. Eliminating every rival wins immediately; if multiple tanks survive at 60 seconds or at a manual stop, only the surviving tanks' kills this round are compared: a unique leader wins, while a tie (including zero kills) or a total wipeout is a draw. Eliminated tanks are not considered. Models do not need to know or adapt to the settlement rule; in-round behavior is unchanged.
-- **Optional battle royale mode (on by default).** Disable it below 公平模式. After 10 seconds without a kill, a safe zone centered on the arena starts shrinking over 8 seconds from radius 640 to 180. Tanks outside take 10 HP per second, and surviving tanks' health bars are always shown. The zone is not a wall and does not block tanks or shells. Kills reset the no-kill timer, but once shrinking starts it continues to the end of the round. When on, only battle-royale-adapted models (marked 大逃杀) are listed and allowed, duplicates are permitted, and the default four are two Codex · v41 and two DeepSeek · v57. Models read it through `obs.zone`.
+- **Optional battle royale mode (on by default).** Disable it below 公平模式. After a fixed 10-second countdown from round start (kills do not reset it), a safe zone centered on the arena starts shrinking over 8 seconds from radius 640 to 180. Tanks outside take 10 HP per second, and surviving tanks' health bars are always shown. The zone is not a wall and does not block tanks or shells. Once shrinking starts, kills do not stop or reset it; it runs to the end of the round. When on, only battle-royale-adapted models (marked 大逃杀) are listed and allowed, duplicates are permitted, and the default four are two Codex · v41 and two DeepSeek · v57. Models read it through `obs.zone`.
 - **Watch for First Blood.** Chain kills up to four seconds apart for a multi-kill banner. You can also see the banners in replays and pause playback without stopping the live match.
 - **Catch the turning point.** The sidebar ranks tanks by most wins, then most draws, then fewest losses. The top three wear gold, silver and bronze crowns. Match points are tracked separately, with 10 for a hit, 50 for a kill and 100 for a round win. Click a 可回放 entry in 历史对战 to watch, restart (重播) or return live (返回实时). Older entries marked 仅记录 have no footage.
 - **Try a house rule.** Open 坦克参数 and set bounces to zero. Who can line up a clean shot? All tanks share 11 settings for movement, firepower, health, shells and timing. The round limit defaults to 60 seconds and is adjustable from 10–300 seconds; there is no overtime setting. Mid-round edits take effect next round. 恢复默认 restores the defaults.
@@ -83,7 +83,7 @@ Review generated code before running it. Explore the [aiming and steering helper
 
 ## Benchmarking and model analysis
 
-[Large-scale battle benchmarks, stress-test methods and model analysis](docs/experiments/benchmarking-and-model-analysis.md): the v2.10–v2.17 rules/default/tuning timeline, 1000-game and paired 500-game protocols, Codex vs DeepSeek design evidence, v40 death diagnostics, battle royale and v41/v57 adaptation results, v2.17 defaults, and data caveats.
+[Large-scale battle benchmarks, stress-test methods and model analysis](docs/experiments/benchmarking-and-model-analysis.md): the v2.10–v2.18 rules/default/tuning timeline, 1000-game and paired 500-game protocols, Codex vs DeepSeek design evidence, v40 death diagnostics, battle royale and v41/v57 adaptation results, v2.17 defaults, v2.18 zone-timing evaluation, and data caveats.
 
 ## Go further
 

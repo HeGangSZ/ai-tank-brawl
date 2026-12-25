@@ -31,9 +31,9 @@ export const RULES = Object.freeze({
   }),
   round: Object.freeze({
     timeLimit: 60,       // 回合时限（秒）
-    intermission: 1.5,     // s，回合间隔（自动连开倒计时）
+    intermission: 0.5,     // s，回合间隔（自动连开倒计时）
   }),
-  // 可选「大逃杀模式」：连续 triggerAfter 秒无击杀后，安全区从 initialRadius
+  // 可选「大逃杀模式」：回合开始 triggerAfter 秒后，安全区从 initialRadius
   // 向中心缩到 finalRadius；圈外每秒受到 damagePerSecond 点伤害。默认关闭。
   // 圆心固定为场地中心；坦克/子弹仍按原规则移动和反弹，安全区不是墙。
   zone: Object.freeze({
@@ -63,7 +63,7 @@ const TUNABLES = {
   bounces:      { label: "反弹次数", unit: "次",    min: 0,    max: 6,   step: 1,    default: 3,   target: "bullet", prop: "bounces" },
   range:        { label: "子弹射程", unit: "px",    min: 200,  max: 2400, step: 50,  default: 1600, target: "bullet", prop: "range" },
   timeLimit:    { label: "回合时限", unit: "秒",    min: 10,   max: 300, step: 5,    default: 60,  target: "round",  prop: "timeLimit" },
-  intermission: { label: "连开间隔", unit: "秒",    min: 0.5,  max: 10,  step: 0.5,  default: 1.5, target: "round",  prop: "intermission" },
+  intermission: { label: "连开间隔", unit: "秒",    min: 0.5,  max: 10,  step: 0.5,  default: 0.5, target: "round",  prop: "intermission" },
 };
 
 export const TUNING = Object.freeze(
@@ -602,7 +602,6 @@ export class GameEngine {
     this.zone = {
       phase: z.enabled ? "waiting" : "off",
       radius: z.enabled ? z.initialRadius : 0,
-      noKillTime: 0,
       shrinkElapsed: 0,
     };
   }
@@ -612,7 +611,7 @@ export class GameEngine {
     const st = this.zone;
     const waiting = st.phase === "waiting";
     const shrinking = st.phase === "shrinking";
-    const timeToShrink = waiting ? Math.max(0, z.triggerAfter - st.noKillTime) : 0;
+    const timeToShrink = waiting ? Math.max(0, z.triggerAfter - this.roundTime) : 0;
     const shrinkRemaining = shrinking ? Math.max(0, z.shrinkTime - st.shrinkElapsed) : 0;
     const r3 = (v) => Math.round(v * 1000) / 1000;
     return {
@@ -625,7 +624,6 @@ export class GameEngine {
       phase: st.phase,
       shrinking,
       triggerAfter: z.triggerAfter,
-      noKillTime: waiting ? r3(Math.min(st.noKillTime, z.triggerAfter)) : 0,
       timeToShrink: r3(timeToShrink),
       shrinkRemaining: r3(shrinkRemaining),
       damagePerSecond: z.damagePerSecond,
@@ -638,14 +636,10 @@ export class GameEngine {
     const cx = ARENA.width / 2;
     const cy = ARENA.height / 2;
     const r3 = (v) => Math.round(v * 1000) / 1000;
-    // 玩家击杀会重置「连续无击杀」计时；一旦开始缩圈，本轮就继续到底。
-    const playerKill = this.events.some((e) => e.type === "kill" && e.cause !== "zone");
+    // 固定倒计时：回合开始 triggerAfter 秒后准时开始缩圈，击杀不会重置。
     if (st.phase === "waiting") {
-      if (playerKill) st.noKillTime = 0;
-      else st.noKillTime += dt;
-      if (st.noKillTime + 1e-9 >= Z.triggerAfter) {
+      if (this.roundTime + 1e-9 >= Z.triggerAfter) {
         st.phase = "shrinking";
-        st.noKillTime = Z.triggerAfter;
         st.shrinkElapsed = 0;
         this.events.push({ type: "zoneStart", x: cx, y: cy, radius: Z.initialRadius, time: r3(this.roundTime) });
       }

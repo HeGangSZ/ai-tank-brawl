@@ -1,5 +1,22 @@
 # Changelog · AI Tank Brawl
 
+## 2.18.0 — 2026-12-25
+
+- Battle royale now starts shrinking on a fixed 10-second countdown from
+  round start instead of waiting for 10 seconds without a kill; kills no
+  longer reset or postpone it. Shrink time (8s), radii (640→180) and zone
+  damage (10 HP/s) are unchanged. `obs.zone` drops the obsolete `noKillTime`
+  field; `timeToShrink` is now the fixed countdown remaining.
+- 300-game evaluation of the new default lineup: fixed countdown (215/300
+  rounds shrink) averaged 14.14s / P90 23.56s with 2 rounds ≥30s, compared
+  with 15.09s / 26.41s / 16 under the old trigger, while keeping Codex v41
+  ahead of DeepSeek v57. Remaining draws are all four-tank simultaneous
+  wipeouts before/independently of zone timing, not timeouts.
+- Updated engine tests, BOT_API, README, UI hint and the benchmark analysis
+  record. Default lineup and model files are unchanged.
+- Default auto-continue intermission shortened from 1.5s to 0.5s (still
+  adjustable 0.5–10s); docs and server test expectations updated.
+
 ## 2.17.0 — 2026-12-25
 
 - Turned battle royale on by default in the spectator service (still an

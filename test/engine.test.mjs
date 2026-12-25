@@ -353,7 +353,7 @@ test("超时按本回合存活者击杀数判胜，并列平局；连开间隔�
   assert.equal(e.stats.b0.score, 0);
   for (let i=0;i<90;i++) e.step(DT);
   assert.equal(e.phase,"waiting");
-  assert.equal(e.tick,1890);
+  assert.equal(e.tick,1830); // 30 帧回合 + 默认 0.5s（30 帧）连开间隔
   e.startRound();
   e.tanks[0].roundKills = 2;
   e.tanks[1].roundKills = 1;
@@ -489,7 +489,7 @@ test("连开间隔由宿主设置，正在进行的回合和倒计时不受影�
   const game = new GameEngine({ bots: makeBots(2) });
   game.configure({rules:{intermission: 0.65, timeLimit: 90}});
   game.endRound();
-  assert.equal(game.phaseTime, 1.5);
+  assert.equal(game.phaseTime, 0.5);
   for (let i=0; i<90; i++) game.step(DT);
   assert.ok(game.startRound());
   assert.equal(game.rules.round.timeLimit, 90);
@@ -733,7 +733,7 @@ test("可选大逃杀模式默认关闭，开启后规则、快照和观测都�
   assert.equal(offGame.events.some(ev => ev.type.startsWith("zone")), false);
 });
 
-test("大逃杀：无击杀触发缩圈，圈外持续掉血并被安全区击杀，圈内不受伤害", () => {
+test("大逃杀：倒计时触发缩圈，圈外持续掉血并被安全区击杀，圈内不受伤害", () => {
   const e = new GameEngine({
     bots: makeBots(2),
     rules: makeRules({ zone: { enabled: true, triggerAfter: 0, shrinkTime: 0.25, initialRadius: 640, finalRadius: 180, damagePerSecond: 120 }, timeLimit: 60 }),
@@ -762,7 +762,7 @@ test("大逃杀：无击杀触发缩圈，圈外持续掉血并被安全区击�
   assert.equal(e.lastRoundEnd.decidedBy, "elimination");
 });
 
-test("大逃杀：击杀重置无击杀计时，缩圈开始后即使再击杀也继续到底", () => {
+test("大逃杀：回合开始固定倒计时触发缩圈，击杀不重置；缩圈开始后继续到底", () => {
   const e = new GameEngine({
     bots: makeBots(3),
     rules: makeRules({ zone: { enabled: true, triggerAfter: 0.6, shrinkTime: 0.5, initialRadius: 640, finalRadius: 180, damagePerSecond: 20 }, timeLimit: 60 }),
@@ -778,21 +778,20 @@ test("大逃杀：击杀重置无击杀计时，缩圈开始后即使再击杀�
   assert.equal(killed, true);
   assert.equal(e.phase, "playing");
   assert.equal(e.observationFor(0).zone.phase, "waiting");
-  assert.ok(e.zone.noKillTime < 0.1);
-  for (let i = 0; i < 30; i++) e.step(DT, [idle, idle, idle]);
-  assert.equal(e.observationFor(0).zone.phase, "waiting");
-  assert.equal(e.events.some(ev => ev.type === "zoneStart"), false);
-  let started = false;
-  for (let i = 0; i < 12; i++) {
+  const left = e.observationFor(0).zone.timeToShrink;
+  assert.ok(left > 0.5 && left < 0.6, `timeToShrink=${left}`);
+  // 早期击杀不会重置缩圈倒计时：到 0.6s 仍会准时开始。
+  let started = false, startTime = null;
+  for (let i = 0; i < 50; i++) {
     e.step(DT, [idle, idle, idle]);
-    started ||= e.events.some(ev => ev.type === "zoneStart");
+    if (e.events.some(ev => ev.type === "zoneStart")) { started = true; startTime = e.roundTime; break; }
   }
   assert.equal(started, true);
+  assert.ok(startTime >= 0.6 - 1e-9 && startTime <= 0.6 + DT + 1e-9, `startTime=${startTime}`);
   assert.equal(e.observationFor(0).zone.phase, "shrinking");
-  // 若此刻发生一次击杀，正在进行的缩圈不停止（开始后本轮到底）。
+  // 缩圈开始后，再发生击杀也不会停止（开始后本轮到底）。
   const before = e.zone.radius;
   e.events = [];
-  // 缩圈开始后，注入玩家击杀事件再走一帧，仍应继续收缩或已到最终圈。
   e.events.push({ type: "kill", shooterId: "b0", targetId: "b2" });
   e.step(DT, [idle, idle, idle]);
   assert.ok(["shrinking", "final"].includes(e.observationFor(0).zone.phase));
