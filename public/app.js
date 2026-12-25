@@ -296,7 +296,7 @@ function updateStatus() {
       const zoneText = z?.enabled
         ? z.phase === "waiting" ? ` · 大逃杀安全区 ${Math.max(0, Math.ceil(z.timeToShrink))}s 后缩圈`
           : z.phase === "shrinking" ? " · 大逃杀缩圈中"
-          : z.phase === "final" ? " · 大逃杀安全区" : ""
+          : z.phase === "final" ? (z.radius <= 0 ? " · 大逃杀安全区已消失" : " · 大逃杀安全区") : ""
         : "";
       text = `● 实时对局 · ${state.tanks.filter(t => t.alive).length} 辆存活 · 回合 ${state.timeLimit} 秒 · 到点按存活击杀判胜${zoneText}`;
     } else if (state.phase === "intermission") text = `● 回合间隔 · 下一回合自动开始 · ${mode} · ${mapMode}`;
@@ -802,7 +802,7 @@ function ingest(s) {
     else if (ev.type === "wallHit") handleEvent(ev, "#4b5563");
     else if (ev.type === "roundStart") banner = { text: `ROUND ${ev.round}`, start: now, until: now + 1400 };
     else if (ev.type === "zoneStart") banner = { text: "安全区收缩", start: now, until: now + 1100 };
-    else if (ev.type === "zoneFinal") banner = { text: "最终安全区", start: now, until: now + 1100 };
+    else if (ev.type === "zoneFinal") banner = { text: ev.radius > 0 ? "最终安全区" : "安全区消失", start: now, until: now + 1100 };
     else if (ev.type === "roundEnd") lastRoundEnd = ev;
     else if (ev.type === "matchEnd") lastMatchEnd = ev;
   }

@@ -705,6 +705,8 @@ test("本回合击杀实时累计、阵亡者不参与判胜、下一回合清�
 test("可选大逃杀模式默认关闭，开启后规则、快照和观测都有安全区", () => {
   assert.equal(RULES.zone.enabled, false);
   assert.equal(RULES.zone.damagePerSecond, 10);
+  assert.equal(RULES.zone.finalRadius, 0);
+  assert.equal(RULES.zone.shrinkTime, 11.13);
   assert.ok(Object.isFrozen(RULES.zone));
   const off = makeRules();
   assert.equal(off.zone.enabled, false);
@@ -796,4 +798,20 @@ test("大逃杀：回合开始固定倒计时触发缩圈，击杀不重置；�
   e.step(DT, [idle, idle, idle]);
   assert.ok(["shrinking", "final"].includes(e.observationFor(0).zone.phase));
   assert.ok(e.zone.radius <= before);
+});
+
+test("大逃杀默认终圈半径为0：安全区消失后只有圆心安全，圈外持续掉血", () => {
+  const e = new GameEngine({
+    bots: makeBots(2),
+    rules: makeRules({ zone: { enabled: true, triggerAfter: 0, shrinkTime: 0.2, initialRadius: 640, finalRadius: 0, damagePerSecond: 10 }, timeLimit: 60 }),
+  });
+  Object.assign(e.tanks[0], { x: 450, y: 450 });
+  Object.assign(e.tanks[1], { x: 850, y: 850 });
+  for (let i = 0; i < 24 && e.zone.phase !== "final"; i++) e.step(DT, [idle, idle]);
+  assert.equal(e.zone.phase, "final");
+  assert.equal(e.zone.radius, 0);
+  assert.equal(e.observationFor(0).zone.finalRadius, 0);
+  assert.equal(e.tanks[0].hp, 100);
+  assert.ok(e.tanks[1].hp < 100);
+  assert.equal(e.tanks[0].alive, true);
 });

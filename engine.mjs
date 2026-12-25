@@ -34,14 +34,14 @@ export const RULES = Object.freeze({
     intermission: 0.5,     // s，回合间隔（自动连开倒计时）
   }),
   // 可选「大逃杀模式」：回合开始 triggerAfter 秒后，安全区从 initialRadius
-  // 向中心缩到 finalRadius；圈外每秒受到 damagePerSecond 点伤害。默认关闭。
+  // 向中心持续缩到 finalRadius（默认 0，即安全区消失）；圈外每秒受到 damagePerSecond 点伤害。
   // 圆心固定为场地中心；坦克/子弹仍按原规则移动和反弹，安全区不是墙。
   zone: Object.freeze({
     enabled: false,
     initialRadius: 640,
-    finalRadius: 180,
+    finalRadius: 0,
     triggerAfter: 10,
-    shrinkTime: 8,
+    shrinkTime: 11.13, // 640→0 匀速：约 8s 到 180，约 11.13s 到 0
     damagePerSecond: 10,
   }),
   score: Object.freeze({
@@ -113,7 +113,7 @@ function normalizeZone(input = {}) {
   const finite = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
   const enabled = input.enabled === true;
   const initialRadius = clamp(finite(Number(input.initialRadius), R.initialRadius), 80, 700);
-  const finalRadius = clamp(finite(Number(input.finalRadius), R.finalRadius), 20, initialRadius - 20);
+  const finalRadius = clamp(finite(Number(input.finalRadius), R.finalRadius), 0, initialRadius - 20);
   const triggerAfter = clamp(finite(Number(input.triggerAfter), R.triggerAfter), 0, 600);
   const shrinkTime = clamp(finite(Number(input.shrinkTime), R.shrinkTime), 0.1, 120);
   const damagePerSecond = clamp(finite(Number(input.damagePerSecond), R.damagePerSecond), 0.1, 500);

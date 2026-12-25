@@ -1,5 +1,19 @@
 # Changelog · AI Tank Brawl
 
+## 2.19.0 — 2026-12-25
+
+- Battle royale zone no longer stops at radius 180. The default final radius
+  is now 0 and shrink time 11.13s, preserving the same shrink rate: about 8s
+  to reach 180, then continuing to 0 by about 11.13s after shrink starts
+  (21.13s after round start). At radius 0 only the exact center is safe; all
+  other surviving tanks take 10 HP/s, so the last tank still alive wins under
+  the unchanged elimination rule; simultaneous all-dead remains a draw.
+- 300-game default-lineup check: average 13.91s, median 13.09s, P90 23.64s,
+  max 28.02s, no round ≥30s, no timeouts; 42 rounds reached radius 0, 27 zone
+  kills; 6 all-dead draws. Codex v41 35.3% per-copy win share, DeepSeek v57
+  13.7% (two copies each).
+- UI now shows “安全区已消失” at radius 0; tests and BOT_API/README updated.
+
 ## 2.18.0 — 2026-12-25
 
 - Battle royale now starts shrinking on a fixed 10-second countdown from
