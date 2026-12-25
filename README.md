@@ -80,6 +80,10 @@ node bench.mjs bots/my-bot.mjs --suite quick
 
 先审查生成的代码再运行。还可以翻看[瞄准与避墙工具](bots/lib/kit.mjs)、[往届策略](bots/versions/)和 [AI 迭代记录](docs/AI_STRATEGY_ITERATIONS.md)。
 
+## 评测、压测与模型分析
+
+[大规模对战评测、压测方法与模型分析](docs/experiments/benchmarking-and-model-analysis.md)：记录 v2.10–v2.14 的规则/默认档演化、8 模型与固定四车 1000 局、配对 500 局和 300 局压测方法、v2.13→v2.14 调参、Codex 与 DeepSeek 设计对比、阵亡诊断和数据口径。
+
 ## 进阶玩法
 
 [实测记录](docs/experiments/compact-square.md)里，v34 四车混战跑了 8 张图，平均 **13.1 秒**，中位数 **10.2 秒**，没有超时。默认示例组跑了 100 局，平均 **5.7 秒**。换阵容后节奏也会变。

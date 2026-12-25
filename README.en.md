@@ -80,6 +80,10 @@ node bench.mjs bots/my-bot.mjs --suite quick
 
 Review generated code before running it. Explore the [aiming and steering helpers](bots/lib/kit.mjs), [archived tanks](bots/versions/) and [AI training notes](docs/AI_STRATEGY_ITERATIONS.md).
 
+## Benchmarking and model analysis
+
+[Large-scale battle benchmarks, stress-test methods and model analysis](docs/experiments/benchmarking-and-model-analysis.md): the v2.10–v2.14 rules/default/tuning timeline, 1000-game and paired 500-game protocols, Codex vs DeepSeek design evidence, v40 death diagnostics, and data caveats.
+
 ## Go further
 
 In the [recorded trials](docs/experiments/compact-square.md), four v34 tanks battled across eight maps. Rounds averaged **13.1 seconds**, with a **10.2-second median** and no timeouts. The starter lineup averaged **5.7 seconds** over 100 rounds. Your lineup sets the pace.
