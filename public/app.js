@@ -801,8 +801,8 @@ function ingest(s) {
     else if (ev.type === "bounce") handleEvent(ev, colorOf(ev.ownerId));
     else if (ev.type === "wallHit") handleEvent(ev, "#4b5563");
     else if (ev.type === "roundStart") banner = { text: `ROUND ${ev.round}`, start: now, until: now + 1400 };
-    else if (ev.type === "zoneStart") banner = { text: "安全区收缩", start: now, until: now + 1100 };
-    else if (ev.type === "zoneFinal") banner = { text: ev.radius > 0 ? "最终安全区" : "安全区消失", start: now, until: now + 1100 };
+    else if (ev.type === "zoneStart") banner = { text: "安全区收缩", kind: "zone", start: now, until: now + 1300 };
+    else if (ev.type === "zoneFinal") banner = { text: ev.radius > 0 ? "最终安全区" : "安全区消失", kind: "zone", start: now, until: now + 1300 };
     else if (ev.type === "roundEnd") lastRoundEnd = ev;
     else if (ev.type === "matchEnd") lastMatchEnd = ev;
   }
@@ -1177,6 +1177,21 @@ function draw(now) {
     ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+    if (banner.kind === "zone") {
+      // 安全区提示放在顶部，避免挡在场地中央的交战区。
+      ctx.font = '800 26px -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif';
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "3px";
+      const tw = ctx.measureText(banner.text).width;
+      const ph = 40, pw = tw + 36, bx = W / 2 - pw / 2, by = 28;
+      ctx.fillStyle = "rgba(27,30,36,.82)";
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(bx, by, pw, ph, ph / 2);
+      else ctx.rect(bx, by, pw, ph);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.fillText(banner.text, W / 2, by + ph / 2 + 1);
+      ctx.restore();
+    } else {
     ctx.font = '800 58px -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif';
     if ("letterSpacing" in ctx) ctx.letterSpacing = "4px";
     const ty = H / 2 - 12;
@@ -1191,6 +1206,7 @@ function draw(now) {
     ctx.fillStyle = "rgba(27,30,36,.5)";
     ctx.fillText("FIGHT", W / 2, ty + 46);
     ctx.restore();
+    }
   }
   if (shake > 0.05) ctx.setTransform(viewScale, 0, 0, viewScale, 0, 0);
 }

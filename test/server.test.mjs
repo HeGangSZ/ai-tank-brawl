@@ -207,6 +207,9 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
     "bots/versions/codex-v41.mjs", "bots/versions/codex-v41.mjs",
     "bots/versions/deepseek-v57.mjs", "bots/versions/deepseek-v57.mjs",
   ]);
+  assert.deepEqual(initial.selected.map((b) => b.name), [
+    "Codex · v41-1", "Codex · v41-2", "DeepSeek · v57-1", "DeepSeek · v57-2",
+  ]);
   const pool = initial.available.map((b) => b.module);
   assert.ok(initial.available.filter((b) => b.group === "历史版本").length >= 42);
   assert.ok(initial.available.find((b) => b.module === spec.module && b.author && b.description));
@@ -234,6 +237,9 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   const lineupOn = await lineup();
   assert.equal(lineupOn.battleRoyale, true);
   assert.ok(lineupOn.available.length > 0 && lineupOn.available.every((b) => b.battleRoyale === true));
+  assert.deepEqual(lineupOn.selected.map((b) => b.name), [
+    "Codex · v41-1", "Codex · v41-2", "DeepSeek · v57-1", "DeepSeek · v57-2",
+  ]);
   assert.equal((await send("/api/lineup", { modules: ["bots/versions/codex-v39.mjs", "bots/versions/codex-v39.mjs"] })).status, 400);
   await settings({ battleRoyale: false });
   await settings({ auto:true });

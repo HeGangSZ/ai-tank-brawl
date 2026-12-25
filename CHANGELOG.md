@@ -1,5 +1,16 @@
 # Changelog · AI Tank Brawl
 
+## 2.22.0 — 2026-12-25
+
+- Duplicate model instances now get automatic user-visible numbered names
+  (`-1`, `-2`, ...) across arena labels, standings, lineup selection, history and
+  replays; the default four become `Codex · v41-1`, `Codex · v41-2`,
+  `DeepSeek · v57-1`, `DeepSeek · v57-2`. Single instances keep their name.
+- Zone alerts (`安全区收缩` / `最终安全区` / `安全区消失`) moved from the
+  center of the arena to a compact pill at top-center so they no longer
+  cover active fights; the `ROUND N` banner remains centered.
+- UI/docs/tests updated.
+
 ## 2.21.0 — 2026-12-25
 
 - Rolled back the v2.20.0 immediate-shrink / ramping-damage experiment and

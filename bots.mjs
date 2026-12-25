@@ -334,7 +334,25 @@ export async function createBots(rawSpecs, opts = {}) {
     for (const rt of runtimes) rt.stop();
     throw err;
   }
+  numberDuplicateNames(runtimes);
   return runtimes;
+}
+
+// 同一模型重复上场时，给用户可见的坦克名加 -1 / -2 … 后缀，避免重名无法区分。
+function numberDuplicateNames(runtimes) {
+  const groups = new Map();
+  for (const rt of runtimes) {
+    const list = groups.get(rt.name) || [];
+    list.push(rt);
+    groups.set(rt.name, list);
+  }
+  for (const [base, list] of groups) {
+    if (list.length < 2) continue;
+    list.forEach((rt, index) => {
+      const suffix = `-${index + 1}`;
+      rt.name = base.slice(0, Math.max(1, 24 - suffix.length)) + suffix;
+    });
+  }
 }
 
 export async function loadMatchConfig(file) {
