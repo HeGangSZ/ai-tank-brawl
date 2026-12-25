@@ -1,5 +1,27 @@
 # Changelog · AI Tank Brawl
 
+## 2.23.0 — 2026-12-25
+
+- Codex and DeepSeek subagents each iterated one new battle-royale version:
+  `bots/versions/codex-v42.mjs` (from v41: desperate low-HP/final-zone
+  all-in logic + battle-royale firing lead 0.7) and
+  `bots/versions/deepseek-v58.mjs` (from v57: low-HP/zone/clock desperate
+  all-in state machine + clearance-based zone navigation).
+- Independent default-lineup checks (same seeds, fair map, 0 errors):
+  Codex v42 34.8% vs v41 31.7% per-copy over 300 games and 33.3% vs 29.5%
+  on the 200-game holdout; DeepSeek v58 19.5% vs v57 17.5% and 21.0% vs
+  19.8% (combined 500 games +1.7pt, not statistically significant; zone
+  deaths 33→1). Both keep earlier normal-mode behaviour (v42 100-game
+  normal identical; v58 normal frame-equivalent across 8 seeds).
+- Promoted both to champions in ratings.json and changed the default
+  lineup to two Codex · v42 + two DeepSeek · v58. Combined 300-game dev
+  run: average 10.69s, P90 18.45s, 1 all-dead draw, hit 3.63%, per-copy
+  Codex v42 34.7% / DeepSeek v58 15.2%; 200-game holdout 35.0% / 14.2%.
+  Caveat: v42's gain mainly comes from the 0.7 firing lead (the desperate
+  rule rarely triggers in default play), and v58's small gain does not
+  clearly persist against the stronger v42 opponent; v42 is now clearly
+  ahead. Tests/docs updated for four adapted models and 81 entries.
+
 ## 2.22.0 — 2026-12-25
 
 - Duplicate model instances now get automatic user-visible numbered names

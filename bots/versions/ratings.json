@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-25T11:45:00.000Z",
+  "updatedAt": "2026-12-25T10:25:00.000Z",
   "rule": "champion = 每模型最新且最强的版本；auto = 两模型冠军 + 随机 2 个旧版本",
   "models": {
     "DeepSeek": {
-      "champion": "deepseek-v57.mjs"
+      "champion": "deepseek-v58.mjs"
     },
     "Codex": {
-      "champion": "codex-v41.mjs"
+      "champion": "codex-v42.mjs"
     }
   },
   "files": {
@@ -479,6 +479,20 @@
       "rating": 57.5,
       "file": "bots/versions/deepseek-v57.mjs",
       "note": "纯 DeepSeek，基于 v56 适配可选大逃杀模式（obs.zone 提前进圈/绕墙/被弹时惩罚圈外 rollout）；由 DeepSeek 子agent 隔离 Codex/V1 源码迭代；普通模式与 v56 逐局一致。v2.15.0 公平图 4 车配对：大逃杀开启 dev300 胜率 11.7%→17.7%（+6.0pp），独立 holdout400 7.8%→12.5%（+4.7pp），关闭模式300局完全相同。rating 沿用 v56 正常模式评分；数据见 data/iterations/round8royale/deepseek/REPORT.md。"
+    },
+    "deepseek-v58.mjs": {
+      "model": "DeepSeek",
+      "version": 58,
+      "rating": 57.5,
+      "file": "bots/versions/deepseek-v58.mjs",
+      "note": "纯 DeepSeek，由 DeepSeek 子agent在 v57 基础上迭代：新增低血量/圈边/终圈/时限绝境放手一搏状态机与净空进圈，仅大逃杀且绝境判定触发时改变行为；普通模式与 v57 逐帧等价。v2.23.0 公平图 4 车默认规则（2×v58+2×v41）300 局单车胜率 19.5% vs v57 17.5%（+2.0pp），独立 200 局留出 21.0% vs 19.8%（+1.2pp），合并 500 局 +1.7pt（未达统计显著）；圈杀死亡 33→1。rating 沿用 v57 的正常模式评分；数据见 data/iterations/round8royale/v222-deepseek-v58/。"
+    },
+    "codex-v42.mjs": {
+      "model": "Codex",
+      "version": 42,
+      "rating": 62.1875,
+      "file": "bots/versions/codex-v42.mjs",
+      "note": "Codex，由 Codex 子agent在 v41 基础上迭代：新增低血量/终圈绝境反打判定，并将大逃杀射击提前量改为 0.7（普通模式仍用 v41 公式）；普通模式 100 局与 v41 逐局一致。v2.23.0 公平图 4 车（2×v42+2×v57）300 局单车胜率 34.8% vs v41 31.7%（+3.1pp），独立 200 局留出 33.3% vs 29.5%（+3.6pp）；默认 300 局绝境判定几乎不触发，增益主要来自提前量 0.7，合并没有达到高统计显著。rating 沿用 v41 的正常模式评分；数据见 data/iterations/round8royale/v222-codex-v42/。"
     }
   }
 }

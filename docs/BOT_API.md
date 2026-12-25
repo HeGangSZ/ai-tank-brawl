@@ -22,7 +22,7 @@
 
 > **大逃杀模式（可选，观战服务默认开启）**：观战页「公平模式」下方的独立开关（默认开启，可关闭），或 `POST /api/settings {"battleRoyale":false}`。开启后，**回合开始 5 秒后**（固定倒计时，击杀不会重置）以场地中心 `(450,450)` 为圆心、初始半径 640px 的安全区会在 18 秒内持续线性收缩到半径 0（安全区完全消失）；收缩期间和达到最终半径后，位于安全区外的所有存活坦克每秒受到 10 点伤害（安全区半径 0 时圆心以外都不安全）；开启时观战页始终显示所有存活坦克的血量条（即使一击必杀也显示）；圈伤害持续扣血，不来自子弹，也不计入任何人的击杀/命中/伤害。缩圈一旦开始，本轮即使再发生击杀也会继续收缩到底；安全区不是墙，坦克和子弹都能穿过，只是圈外会掉血。击杀事件里圈杀为 `type:"kill", shooterId:null, bulletId:null, cause:"zone"`，不计入 `roundKills`、连杀或击杀奖励；只剩 1 辆（无论子弹还是圈伤害造成）或全灭仍按原回合结算。关闭时 `rules.zone.enabled=false`，不产生任何圈伤害/事件。
 >
-> **模型标记与阵容限制**：模型可在 `meta.battleRoyale = true` 声明自己已适配大逃杀模式（会读取 `obs.zone` 并做进圈/圈边决策）。观战服务在大逃杀开启时：① 阵容列表只显示这些已适配模型并在模型上标注「大逃杀」；② `POST /api/lineup` 拒绝任何未标记模型；③ `POST /api/settings {"battleRoyale":true}` 在当前阵容含未适配模型时拒绝开启。大逃杀关闭时所有模型都可选。**同一模型可以在阵容中重复出现**（默认四车即两辆 Codex · v41 + 两辆 DeepSeek · v57），引擎按不同实例运行，互不影响。重名的坦克在用户可见的名称后自动加 `-1` / `-2` … 后缀（默认：`Codex · v41-1`、`Codex · v41-2`、`DeepSeek · v57-1`、`DeepSeek · v57-2`），用于观战标签、排行、历史与回放。
+> **模型标记与阵容限制**：模型可在 `meta.battleRoyale = true` 声明自己已适配大逃杀模式（会读取 `obs.zone` 并做进圈/圈边决策）。观战服务在大逃杀开启时：① 阵容列表只显示这些已适配模型并在模型上标注「大逃杀」；② `POST /api/lineup` 拒绝任何未标记模型；③ `POST /api/settings {"battleRoyale":true}` 在当前阵容含未适配模型时拒绝开启。大逃杀关闭时所有模型都可选。**同一模型可以在阵容中重复出现**（默认四车即两辆 Codex · v42 + 两辆 DeepSeek · v58），引擎按不同实例运行，互不影响。重名的坦克在用户可见的名称后自动加 `-1` / `-2` … 后缀（默认：`Codex · v42-1`、`Codex · v42-2`、`DeepSeek · v58-1`、`DeepSeek · v58-2`），用于观战标签、排行、历史与回放。
 
 > **紧凑正方形随机地图（900×900）**：默认每个新回合换一张随机地图——**7~11 个结构**（斜向长条 / L·V 折角 / 之字折线 / Y 三臂 / 丁字 / 十字星）随机散布，共 **16~34 段胶囊墙**（默认图 seed 0 为 25 段），墙长、粗细、角度、位置、数量都变；**不再要求四重旋转对称**。生成器会拒绝贴边、中央过近、出生位过近、互距不足、深 U 口袋、孤立区域与窄支路，并保证宽通道全连通；闸述见 4.1 后的地图约束。观战页勾选「固定地图」则沿用当前地图不再随机；取消勾选后下一回合重新随机。**策略不能写死某一回合的墙位置或规则数值，必须读 `obs.walls` 与 `obs.rules`。**
 
@@ -458,7 +458,7 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | `GET /api/history?limit=N` | 最近 N 条历史回合列表：`matchId,file,round,startedAt,roundTime,reason,winnerName,players[],replayable,wallCount`（旧回合 `replayable:false`） |
 | `GET /api/history/round?matchId=&file=` | 取该回合完整记录（含 `replay.frames` 20Hz 逐帧快照；无回放数据时仅返回结果/事件） |
 | `GET /api/lineup` | 列出可选出战模型（现役 + 历史版本，含 name/color/author/description/group/module/battleRoyale）、当前已选阵容、数量上下限（2~8）与 `battleRoyale` 状态。大逃杀开启时 `available` 只返回 `battleRoyale:true` 的已适配模型；关闭时返回全部并带标记 |
-| `POST /api/lineup` | `{"modules":["bots/versions/codex-v41.mjs", ...]}` 切换阵容：校验 2~8 个合法模块（**允许重复**），大逃杀开启时拒绝未标记 `battleRoyale:true` 的模型；启动新策略进程/引擎，关闭旧对局并回到待开始（自动连开/规则/固定地图/公平模式保留）；返回 `{ok,state}` 或错误 |
+| `POST /api/lineup` | `{"modules":["bots/versions/codex-v42.mjs", ...]}` 切换阵容：校验 2~8 个合法模块（**允许重复**），大逃杀开启时拒绝未标记 `battleRoyale:true` 的模型；启动新策略进程/引擎，关闭旧对局并回到待开始（自动连开/规则/固定地图/公平模式保留）；返回 `{ok,state}` 或错误 |
 | `GET /api/stream` | SSE 实时流，每个模拟帧一条 `data: <JSON>\n\n`。每个连接的首帧是完整状态（同 `/api/state`）；后续帧只含动态字段，`settings / bots / walls / arena / rules / timeLimit / timeoutMs / roundLimit` 仅在变化时随帧重发。请求带 `Accept-Encoding: gzip` 时响应为逐帧 flush 的 `Content-Encoding: gzip` 流（浏览器 EventSource 自动协商并解压）。接入第三方客户端时请把后续帧合并到最后一份完整状态上，或直接轮询 `/api/state` |
 | `GET /api/health` | 健康检查：`{ok,tick,round,phase,auto,fixedMap,fairMap,battleRoyale,mapSeed,rules,zone,bots[]}` |
 | `POST /api/control` | `{ "action": "start" }`：手动开始下一回合（`finished` 时清零重新开始；`playing`/`intermission`/`paused` 中返回 `started:false`）；`{ "action": "end" }`：手动结束当前回合（仅 `playing` 有效，返回 `ended`）。另支持 `pause` 和 `resume`，见下文 |
