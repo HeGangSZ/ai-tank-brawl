@@ -6,8 +6,8 @@
       "color": "#e11d48"
     },
     {
-      "module": "./bots/versions/codex-v42.mjs",
-      "name": "Codex · v42",
+      "module": "./bots/versions/codex-v41.mjs",
+      "name": "Codex · v41",
       "color": "#e11d48"
     },
     {
@@ -16,8 +16,8 @@
       "color": "#3b82f6"
     },
     {
-      "module": "./bots/versions/deepseek-v58.mjs",
-      "name": "DeepSeek · v58",
+      "module": "./bots/versions/deepseek-v57.mjs",
+      "name": "DeepSeek · v57",
       "color": "#3b82f6"
     }
   ],

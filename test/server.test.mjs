@@ -67,8 +67,8 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   assert.equal(initialLineup.available.length, 4);
   assert.ok(initialLineup.available.every((m) => m.battleRoyale === true));
   assert.deepEqual(initialLineup.selected.map((b) => b.module), [
-    "bots/versions/codex-v42.mjs", "bots/versions/codex-v42.mjs",
-    "bots/versions/deepseek-v58.mjs", "bots/versions/deepseek-v58.mjs",
+    "bots/versions/codex-v42.mjs", "bots/versions/codex-v41.mjs",
+    "bots/versions/deepseek-v58.mjs", "bots/versions/deepseek-v57.mjs",
   ]);
   assert.equal((await settings({battleRoyale:1})).status, 400);
   const royaleOff = (await settings({battleRoyale:false})).body;
@@ -204,11 +204,11 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   assert.deepEqual([initial.min, initial.max], [2, 8]);
   assert.equal(initial.selected.length, 4);
   assert.deepEqual(initial.selected.map((b) => b.module), [
-    "bots/versions/codex-v42.mjs", "bots/versions/codex-v42.mjs",
-    "bots/versions/deepseek-v58.mjs", "bots/versions/deepseek-v58.mjs",
+    "bots/versions/codex-v42.mjs", "bots/versions/codex-v41.mjs",
+    "bots/versions/deepseek-v58.mjs", "bots/versions/deepseek-v57.mjs",
   ]);
   assert.deepEqual(initial.selected.map((b) => b.name), [
-    "Codex · v42-1", "Codex · v42-2", "DeepSeek · v58-1", "DeepSeek · v58-2",
+    "Codex · v42", "Codex · v41", "DeepSeek · v58", "DeepSeek · v57",
   ]);
   const pool = initial.available.map((b) => b.module);
   assert.ok(initial.available.filter((b) => b.group === "历史版本").length >= 42);

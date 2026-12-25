@@ -1,5 +1,22 @@
 # Changelog · AI Tank Brawl
 
+## 2.24.0 — 2026-12-25
+
+- Default lineup now uses four distinct battle-royale-adapted versions instead
+  of duplicated champions: Codex · v42, Codex · v41, DeepSeek · v58 and
+  DeepSeek · v57, one each. Duplicates remain allowed for manual selection
+  or when not enough versions exist, and still get automatic `-1`/`-2`
+  suffixes; the default four no longer need suffixes.
+- 300-game dev + 200-game holdout fair-map check of the mixed default:
+  dev average 11.70s, median 10.93s, P90 20.29s, hit 3.20%, 0 draws, 0
+  timeouts; holdout average 12.29s, P90 20.61s, 2 all-dead draws, 0 timeouts.
+  Dev per-copy win shares: v42 36.3%, v41 31.0%, v57 19.7%, v58 13.0%;
+  holdout: v42 32.0%, v41 34.0%, v57 16.0%, v58 17.0% (combined 500
+  games: v42 34.6%, v41 32.2%, v57 18.2%, v58 14.6%). More version
+  variety and no timeouts than the duplicated default, with slightly
+  longer rounds (duplicated default averaged 10.69s).
+- Config, server tests and docs updated.
+
 ## 2.23.0 — 2026-12-25
 
 - Codex and DeepSeek subagents each iterated one new battle-royale version:
