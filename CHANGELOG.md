@@ -1,5 +1,19 @@
 # Changelog · AI Tank Brawl
 
+## 2.27.0 — 2026-12-26
+
+- Default firing interval (`fireCooldown`) changed from 0.25s to 0.35s;
+  movement speed (200 px/s), turret speed (4.4 rad/s), bullet speed and all
+  other defaults unchanged. 300-game fair-map battle-royale benchmark with
+  the four-version default lineup: average 11.70s → 14.03s, off-front hits
+  25.4% → 30.7%, rear hits 13.8% → 19.5%, average movement 1081px → 1268px,
+  draws 0 → 4, timeouts 0; per-copy win shares v42 28.0% / v41 27.3% /
+  v58 20.3% / v57 23.0% (baseline 36.3% / 31.0% / 13.0% / 19.7%).
+- Tested turret-only slowdowns (3.6/3.0/2.4 rad/s) and turret+cooldown
+  combinations; they did not improve flanking or model ordering, so only
+  the firing interval was adopted. Updated tests, BOT_API defaults/docs and
+  the benchmark analysis record.
+
 ## 2.26.0 — 2026-12-25
 
 - Fixed 分数清零 semantics per user correction: it now clears all scores and

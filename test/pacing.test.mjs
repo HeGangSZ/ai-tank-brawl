@@ -15,7 +15,7 @@ test("默认值与 11 个面板步进一致，300px 交火一击必杀", () => {
   assert.equal(DEFAULT_TUNING.speed, 200);
   assert.equal(DEFAULT_TUNING.turnSpeed, 3.3);
   assert.equal(DEFAULT_TUNING.turretSpeed, 4.4);
-  assert.equal(DEFAULT_TUNING.fireCooldown, 0.25);
+  assert.equal(DEFAULT_TUNING.fireCooldown, 0.35);
   assert.equal(DEFAULT_TUNING.bulletSpeed, 850);
   assert.equal("overtime" in DEFAULT_TUNING, false);
   assert.deepEqual(tuningValues(makeRules(DEFAULT_TUNING)), tuningValues(RULES));
@@ -100,5 +100,5 @@ test("默认示例组固定 20 局无地图或协议异常，交火与反弹命�
   assert.ok(s.movement.stillSecondsTotal < 0.1);
   assert.ok(s.outcomes.roundTime.avg >= 1.5 && s.outcomes.roundTime.avg <= 10);
   assert.ok(s.outcomes.roundTime.median >= 1.5 && s.anomalies.timeouts.length <= 2);
-  assert.ok(s.shots.perRound >= 8 && s.shots.hitsAfterBounce >= 5);
+  assert.ok(s.shots.perRound >= 8 && s.shots.hitsAfterBounce >= 2); // 默认开火间隔 0.35s 下示例组反弹命中约为 2
 });

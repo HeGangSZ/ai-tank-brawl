@@ -20,7 +20,7 @@ export const RULES = Object.freeze({
     reverseFactor: 0.65, // 倒车速度比例
     turnSpeed: 3.3,      // rad/s，turn=1 时车体角速度
     turretSpeed: 4.4,    // rad/s，turret=1 时炮塔相对车体角速度
-    fireCooldown: 0.25, // s，两发子弹最小间隔（所有坦克相同）
+    fireCooldown: 0.35, // s，两发子弹最小间隔（所有坦克相同）
   }),
   bullet: Object.freeze({
     speed: 850,          // px/s（v2.14 默认均衡档）
@@ -56,7 +56,7 @@ const TUNABLES = {
   speed:        { label: "移动速度", unit: "px/s",  min: 60,   max: 320, step: 5,    default: 200, target: "tank",   prop: "speed" },
   turnSpeed:    { label: "车体转向", unit: "rad/s", min: 1,    max: 8,   step: 0.1,  default: 3.3, target: "tank",   prop: "turnSpeed" },
   turretSpeed:  { label: "炮塔转速", unit: "rad/s", min: 1,    max: 10,  step: 0.1,  default: 4.4, target: "tank",   prop: "turretSpeed" },
-  fireCooldown: { label: "开火间隔", unit: "秒/发", min: 0.15, max: 2,   step: 0.05, default: 0.25, target: "tank",   prop: "fireCooldown" },
+  fireCooldown: { label: "开火间隔", unit: "秒/发", min: 0.15, max: 2,   step: 0.05, default: 0.35, target: "tank",   prop: "fireCooldown" },
   bulletSpeed:  { label: "子弹速度", unit: "px/s",  min: 120,  max: 900, step: 10,   default: 850, target: "bullet", prop: "speed" },
   damage:       { label: "子弹伤害", unit: "",      min: 5,    max: 400, step: 5,    default: 100, target: "bullet", prop: "damage" },
   maxHp:        { label: "坦克血量", unit: "",      min: 40,   max: 400, step: 10,   default: 100, target: "tank",   prop: "maxHp" },

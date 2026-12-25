@@ -83,7 +83,7 @@ node bench.mjs bots/my-bot.mjs --suite quick
 
 ## 评测、压测与模型分析
 
-[大规模对战评测、压测方法与模型分析](docs/experiments/benchmarking-and-model-analysis.md)：记录 v2.10–v2.24 的规则/默认档演化、8 模型与固定四车 1000 局、配对 500 局和 300 局压测方法、v2.13→v2.14 调参、Codex 与 DeepSeek 设计对比、阵亡诊断、可选大逃杀模式与 v41/v57 适配数据、v2.17 默认策略、v2.18 缩圈计时对照、v2.19 终圈半径 0、v2.20 试调与回退、v2.21 的 5 秒延迟微调、v2.22 展示调整、v2.23 Codex/DeepSeek 子agent迭代对照、v2.24 四版本混编默认阵容对照和口径说明。
+[大规模对战评测、压测方法与模型分析](docs/experiments/benchmarking-and-model-analysis.md)：记录 v2.10–v2.27 的规则/默认档演化、8 模型与固定四车 1000 局、配对 500 局和 300 局压测方法、v2.13→v2.14 调参、Codex 与 DeepSeek 设计对比、阵亡诊断、可选大逃杀模式与 v41/v57 适配数据、v2.17 默认策略、v2.18 缩圈计时对照、v2.19 终圈半径 0、v2.20 试调与回退、v2.21 的 5 秒延迟微调、v2.22 展示调整、v2.23 Codex/DeepSeek 子agent迭代对照、v2.24 四版本混编默认阵容、v2.25–v2.26 分数清零交互、v2.27 射速/炮塔组合对照和口径说明。
 
 ## 进阶玩法
 

@@ -18,7 +18,7 @@ test("规则常量被冻结，策略无法通过接口改写", () => {
   assert.ok(Object.isFrozen(RULES.round));
   assert.ok(Object.isFrozen(WALLS));
   assert.ok(Object.isFrozen(WALLS[0]));
-  assert.equal(RULES.tank.fireCooldown, 0.25);
+  assert.equal(RULES.tank.fireCooldown, 0.35);
   assert.equal(RULES.tank.speed, 200);
   assert.equal(RULES.tank.turnSpeed, 3.3);
   assert.equal(RULES.tank.turretSpeed, 4.4);
@@ -55,7 +55,7 @@ test("射速对所有坦克一致，只由宿主冷却决定", () => {
     e.step(DT, [{ throttle: 0, turn: 0, turret: 0, fire: true, fireCooldown: 0, cooldown: -100 }, idle]);
     shots += e.events.filter((ev) => ev.type === "shot" && ev.ownerId === "b0").length;
   }
-  assert.equal(shots, 8); // 默认均衡档冷却 0.25s：2 秒内 0、0.25、…、1.75 秒共 8 发
+  assert.equal(shots, 6); // 默认均衡档冷却 0.35s：2 秒内 0、0.35、…、1.75 秒共 6 发
 });
 
 test("命中、伤害、击杀与计分走宿主规则", () => {
@@ -367,7 +367,7 @@ test("超时按本回合存活者击杀数判胜，并列平局；连开间隔�
   assert.equal(e.stats.b0.score, RULES.score.survive);
 });
 
-test("重合车体和贴边挤压能分离，默认均衡档冷却 0.25 秒精确到帧", () => {
+test("重合车体和贴边挤压能分离，默认均衡档冷却 0.35 秒精确到帧", () => {
   const e = new GameEngine({bots:makeBots(2), rules: makeRules({ bounces: 0 })}); // 关掉反弹，避免子弹折返误伤影响冷却计数
   for (const t of e.tanks) Object.assign(t,{x:16,y:250,angle:Math.PI});
   const shots = [];
@@ -375,7 +375,7 @@ test("重合车体和贴边挤压能分离，默认均衡档冷却 0.25 秒精�
     e.step(DT,[{fire:true},idle]);
     if (e.events.some(v=>v.type==="shot")) shots.push(i);
   }
-  assert.deepEqual(shots,[0,15,30,45,60,75,90,105,120]);
+  assert.deepEqual(shots,[0,21,42,63,84,105]);
   assert.ok(e.tanks[1].x-e.tanks[0].x >= 31.999);
 });
 

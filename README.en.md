@@ -83,7 +83,7 @@ Review generated code before running it. Explore the [aiming and steering helper
 
 ## Benchmarking and model analysis
 
-[Large-scale battle benchmarks, stress-test methods and model analysis](docs/experiments/benchmarking-and-model-analysis.md): the v2.10–v2.24 rules/default/tuning timeline, 1000-game and paired 500-game protocols, Codex vs DeepSeek design evidence, v40 death diagnostics, battle royale and v41/v57 adaptation results, v2.17 defaults, v2.18–v2.21 zone-timing evaluations (including the v2.20 trial and rollback), v2.22 presentation tweaks, v2.23 Codex/DeepSeek subagent iterations, v2.24 four-version mixed default, and data caveats.
+[Large-scale battle benchmarks, stress-test methods and model analysis](docs/experiments/benchmarking-and-model-analysis.md): the v2.10–v2.27 rules/default/tuning timeline, 1000-game and paired 500-game protocols, Codex vs DeepSeek design evidence, v40 death diagnostics, battle royale and v41/v57 adaptation results, v2.17 defaults, v2.18–v2.21 zone-timing evaluations (including the v2.20 trial and rollback), v2.22 presentation tweaks, v2.23 Codex/DeepSeek subagent iterations, v2.24 four-version mixed default, v2.25–v2.26 score-reset flow, v2.27 turret/fire-rate combination evaluation, and data caveats.
 
 ## Go further
 
