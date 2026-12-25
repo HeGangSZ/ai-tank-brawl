@@ -54,7 +54,7 @@ node server.mjs
 
 ## Add your own AI tank
 
-Choose from **77 entries** across 6 active strategies and 71 archives (43 DeepSeek v14–v56, 27 Codex v14–v40, plus one Codex-guided collaboration build, **DeepSeek Codex V1**). **Codex · v40** led the [round 4 comparison](docs/iterations/codex-round4.md). [**DeepSeek · v56**](docs/iterations/deepseek-round4.md) is the pure DeepSeek champion. [DeepSeek Codex V1](docs/iterations/deepseek-codex-v1.md) is listed separately as the first collaboration built from v56 with Codex guidance (originally build v57), not part of the DeepSeek version line; in an independent 500-game fair-map 4-car field under the v2.11.0 rules it scored 28.1% vs v56's 20.7% (paired +7.4pt, 95% CI [2.2, 12.4]), though it has not beaten Codex v40. Search for `mini` to pit Hunter, Sniper, Flanker and Dodger against each other before taking them on yourself.
+Choose from **79 entries** across 6 active strategies and 73 archives (44 DeepSeek v14–v57, 28 Codex v14–v41, plus one Codex-guided collaboration build, **DeepSeek Codex V1**). **Codex · v41** and pure DeepSeek [**v57**](docs/iterations/deepseek-round4.md) are based on v40/v56 with optional battle-royale awareness (with the mode off their behaviour matches the base versions game for game). The default lineup is **Codex v41, Codex v39, DeepSeek v57, DeepSeek Codex V1**. In a 300-game fair-map 4-car battle-royale run, v41 won 48.3% vs v40's 43.7%, and v57 rose from 11.7% to 17.7% (independent holdout 7.8%→12.5%). [DeepSeek Codex V1](docs/iterations/deepseek-codex-v1.md) is listed separately as the first collaboration built from v56 with Codex guidance (originally build v57), not part of the DeepSeek version line; in an independent 500-game fair-map 4-car field under the v2.11.0 rules it scored 28.1% vs v56's 20.7% (paired +7.4pt, 95% CI [2.2, 12.4]). Search for `mini` to pit Hunter, Sniper, Flanker and Dodger against each other before taking them on yourself.
 
 1. Copy the [playable template](bots/_template.mjs) and change `meta.name` and the color.
 
@@ -83,7 +83,7 @@ Review generated code before running it. Explore the [aiming and steering helper
 
 ## Benchmarking and model analysis
 
-[Large-scale battle benchmarks, stress-test methods and model analysis](docs/experiments/benchmarking-and-model-analysis.md): the v2.10–v2.14 rules/default/tuning timeline, 1000-game and paired 500-game protocols, Codex vs DeepSeek design evidence, v40 death diagnostics, and data caveats.
+[Large-scale battle benchmarks, stress-test methods and model analysis](docs/experiments/benchmarking-and-model-analysis.md): the v2.10–v2.16 rules/default/tuning timeline, 1000-game and paired 500-game protocols, Codex vs DeepSeek design evidence, v40 death diagnostics, the optional battle royale mode and v41/v57 adaptation results, and data caveats.
 
 ## Go further
 

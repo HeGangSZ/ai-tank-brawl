@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-24T06:45:00.000Z",
+  "updatedAt": "2026-12-25T11:45:00.000Z",
   "rule": "champion = 每模型最新且最强的版本；auto = 两模型冠军 + 随机 2 个旧版本",
   "models": {
     "DeepSeek": {
-      "champion": "deepseek-v56.mjs"
+      "champion": "deepseek-v57.mjs"
     },
     "Codex": {
-      "champion": "codex-v40.mjs"
+      "champion": "codex-v41.mjs"
     }
   },
   "files": {
@@ -465,6 +465,20 @@
       "rating": 28.1,
       "file": "bots/versions/deepseek-codex-v1.mjs",
       "note": "DeepSeek Codex V1 协作版（首个协作版；基于 DeepSeek v56，经 Codex 指导完成，原构建号 v57；不是纯 DeepSeek 自迭代；单独列出，不计入 DeepSeek 版本线）。v2.11.0 新规则（60s 无加时；多车存活按存活者本回合击杀判胜）公平图 4 车强场独立最终测试 500 局（候选+v56+Codex v40+v39）：胜/平/负 104/73/323，胜率 20.8%、得分率 28.1%；同场 v56 20.7%/13.4%，配对差 +7.4pt（95%CI [2.2,12.4]）。评分为协作版强场 FFA 得分率，不与旧轮评分/DeepSeek 版本线直接比较，见 docs/iterations/deepseek-codex-v1.md"
+    },
+    "codex-v41.mjs": {
+      "model": "Codex",
+      "version": 41,
+      "rating": 62.1875,
+      "file": "bots/versions/codex-v41.mjs",
+      "note": "在 Codex v40 基础上适配可选大逃杀模式（读取 obs.zone、提前进圈/避弹留圈内）；普通模式与 v40 行为一致。v2.15.0 公平图 4 车 300 局（种子1700001–1700075×4，默认阵容中替换 v40）：大逃杀开启胜率 48.3% vs v40 43.7%（配对独赢33 vs 18，合并400局 +3.8pt）；正常模式64+100局逐局结果与 v40 完全一致。rating 沿用 v40 正常模式评分；大逃杀适配数据见 data/iterations/round8royale/codex/summary.md。"
+    },
+    "deepseek-v57.mjs": {
+      "model": "DeepSeek",
+      "version": 57,
+      "rating": 57.5,
+      "file": "bots/versions/deepseek-v57.mjs",
+      "note": "纯 DeepSeek，基于 v56 适配可选大逃杀模式（obs.zone 提前进圈/绕墙/被弹时惩罚圈外 rollout）；由 DeepSeek 子agent 隔离 Codex/V1 源码迭代；普通模式与 v56 逐局一致。v2.15.0 公平图 4 车配对：大逃杀开启 dev300 胜率 11.7%→17.7%（+6.0pp），独立 holdout400 7.8%→12.5%（+4.7pp），关闭模式300局完全相同。rating 沿用 v56 正常模式评分；数据见 data/iterations/round8royale/deepseek/REPORT.md。"
     }
   }
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { MatchLogger } from "../matchlog.mjs";
 import { generateMap } from "../maps.mjs";
-import { GameEngine } from "../engine.mjs";
+import { GameEngine, makeRules } from "../engine.mjs";
 
 test("日志计入自然结算帧，手动结束不重复计时，重开不污染已结算得分", async () => {
   const bots = ["a","b"].map(id => ({ id, name:id }));
@@ -101,4 +101,23 @@ test("公平回放保留开局墙体、地图号和首帧，独立于后续切�
   assert.equal(rec.mapSeed, 42);
   assert.deepEqual(rec.walls, walls);
   assert.deepEqual(rec.replay.frames[0].tks.map(t => t.slice(0, 2)), poses);
+});
+
+
+test("大逃杀回放帧记录安全区半径与阶段，且旧回放仍兼容", async () => {
+  const bots = ["a", "b"].map(id => ({ id, name: id }));
+  const game = new GameEngine({ bots, rules: makeRules({ battleRoyale: true, zone: { enabled: true, triggerAfter: 0, shrinkTime: 0.3 } }) });
+  const log = new MatchLogger({ bots });
+  log.beginRound(game);
+  for (let i = 0; i < 30; i++) { game.step(1 / 60); log.ingest(game); }
+  game.endRound();
+  log.ingest(game);
+  await log.close(game);
+  const rec = JSON.parse(await readFile(log.dir + "/round-0001.json"));
+  assert.equal(rec.rules.zone.enabled, true);
+  const zf = rec.replay.frames.find(f => Array.isArray(f.z) && f.z[1] === "shrinking");
+  assert.ok(zf);
+  assert.equal(zf.z[1], "shrinking");
+  assert.ok(zf.z[0] < 640 && zf.z[0] >= 180);
+  assert.equal(rec.replay.frames[0].z[0], 640);
 });

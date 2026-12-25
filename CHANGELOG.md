@@ -1,5 +1,22 @@
 # Changelog · AI Tank Brawl
 
+## 2.16.0 — 2026-12-25
+
+- Added battle-royale-adapted model versions: **DeepSeek · v57** (pure
+  DeepSeek, based on v56, developed in isolation from Codex/V1 source) and
+  **Codex · v41** (based on v40). Both read `obs.zone`, pre-position ahead of
+  shrinking, keep evasive paths inside the safe area and leave normal mode
+  identical game-for-game to their parent versions. With battle royale on,
+  DeepSeek v57 improved its 4-car fair-map win share from 11.7% to 17.7% in
+  the 300-game dev set and from 7.8% to 12.5% in the 400-game holdout; Codex
+  v41 rose from 43.7% to 48.3% (300 games; combined 400 games +3.8pt, McNemar
+  z≈2.10), with zero zone deaths and lower out-of-zone time. All runs had zero
+  protocol errors; validation latency <3ms.
+- Promoted the new versions: default lineup is now Codex v41, Codex v39,
+  DeepSeek v57, DeepSeek Codex V1; ratings champions updated; README model
+  count 77→79. Existing v56/v40 remain archived. Added replay-frame zone
+  regression test.
+
 ## 2.15.0 — 2026-12-25
 
 - Added an optional **battle royale mode** (大逃杀模式, off by default). After
