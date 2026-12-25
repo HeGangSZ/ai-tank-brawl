@@ -42,7 +42,7 @@ export const RULES = Object.freeze({
     finalRadius: 180,
     triggerAfter: 10,
     shrinkTime: 8,
-    damagePerSecond: 20,
+    damagePerSecond: 10,
   }),
   score: Object.freeze({
     hit: 10,             // 命中一次

@@ -19,6 +19,8 @@ Codex v35–v38 的 rating 来自 900×900 第三轮每版 73 局强敌混合评
 
 DeepSeek Codex V1 的 rating 28.1 是 v2.11.0 新规则公平图 4 车强场独立最终 500 局得分率（协作版+v56+Codex v40/v39；v56 同场 20.7%，配对差 +7.4pt、95%CI [2.2,12.4]）；它是基于 v56 接受 Codex 指导的首个独立协作条目（原构建号 v57），不是纯 DeepSeek 自迭代，评分与旧轮/DeepSeek 版本线不可直接比较；尚未战胜 Codex v40/v39。详见 [DeepSeek Codex V1](../../docs/iterations/deepseek-codex-v1.md)。
 
+`deepseek-v57.mjs` 与 `codex-v41.mjs` 的 `meta.battleRoyale` 为 `true`，表示它们是已适配可选大逃杀模式的模型；观战服务默认开启大逃杀时只允许带有该标记的模型（同模型可重复选择），可用 `node validate.mjs <文件>` 验证。
+
 DeepSeek v57 与 Codex v41 的 rating 分别沿用 v56（57.5）与 v40（62.1875）的正常模式评分；两版只在开启可选大逃杀模式时改变移动/安全区决策。DeepSeek v57 在 300 局开发集 11.7%→17.7%、独立 400 局留出 7.8%→12.5%，正常模式逐局等价 v56；Codex v41 在 300 局开发集 43.7%→48.3%（合并 400 局 +3.8pt），正常模式逐局等价 v40。原始数据见 `data/iterations/round8royale/`（本地未提交）。
 
 DeepSeek v35–v54 的 rating 来自 900×900 第三轮固定 252 局门禁（12 图×3 规则×3 强敌双向单挑 216 局 + 同图 4 车混战 36 局），得分按 bench 口径 `100×(0.6×胜率 + 0.2×存活率 + 0.2×伤害占比)`、平局按半胜计；v48 起登记门禁原始分（严格比较用原始分），与旧地图历史分不可直接排名。DeepSeek v54 在未参与调参的新 16 图独立验证：1v1 双向 96 局胜率 40.6%、评分 43.3（Codex v38 为 59.4% / 63.4%）；4 车混战评分 44.9 第 2（Codex v38 46.2），仍未击败 Codex v38，详见[第三轮记录](../../docs/iterations/deepseek-round3.md)。

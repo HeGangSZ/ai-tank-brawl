@@ -4,6 +4,7 @@ export const meta = {
   name: "Codex · v41",
   color: "#e11d48",
   author: "Codex",
+  battleRoyale: true,
   description: "在 v40 的路线横切与避弹基础上适配可选大逃杀模式：读取 obs.zone，缩圈时提前向安全区靠拢并在闪避中留在圈内；普通模式（关闭大逃杀）沿用 v40 行为。",
 };
 

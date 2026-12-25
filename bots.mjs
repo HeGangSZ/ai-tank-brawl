@@ -193,6 +193,7 @@ export class BotProcess {
       color: sanitizeColor(meta.color) || undefined,
       author: typeof meta.author === "string" ? meta.author.slice(0, 48) : undefined,
       description: typeof meta.description === "string" ? meta.description.slice(0, 160) : undefined,
+      battleRoyale: meta.battleRoyale === true,
     };
     if (!this.spec.name && this.meta.name) this.name = this.meta.name;
     if (!this.spec.color && this.meta.color) this.color = this.meta.color;

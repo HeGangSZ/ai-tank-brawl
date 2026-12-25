@@ -1,5 +1,20 @@
 # Changelog · AI Tank Brawl
 
+## 2.17.0 — 2026-12-25
+
+- Turned battle royale on by default in the spectator service (still an
+  optional toggle). Zone damage is now 10 HP/s (was 20), and health bars are
+  always shown while the mode is on, including under one-shot damage.
+- Models now declare `meta.battleRoyale: true` when adapted. Codex · v41 and
+  DeepSeek · v57 carry the marker. With battle royale on, the lineup API/UI
+  only lists and accepts marked models, shows a 大逃杀 badge, and rejects
+  enabling the mode while an unmarked model is in the active lineup. With it
+  off, every model remains selectable. Duplicate models are now allowed in a
+  lineup; the default four are two Codex · v41 and two DeepSeek · v57, and the
+  default BR-on lineup therefore contains only aware models.
+- Updated tests (lineup restrictions/marks/duplicates, health bars, default
+  mode and DPS) and BOT_API/README documentation.
+
 ## 2.16.0 — 2026-12-25
 
 - Added battle-royale-adapted model versions: **DeepSeek · v57** (pure

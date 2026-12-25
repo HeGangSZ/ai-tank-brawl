@@ -4,6 +4,7 @@ export const meta = {
   name: "DeepSeek · v57",
   color: "#3b82f6",
   author: "DeepSeek",
+  battleRoyale: true,
   description: "纯 DeepSeek，在 v56 基础上适配可选大逃杀模式：仅在 obs.zone.enabled 时生效，等待阶段在缩圈前约 2.2s 提前进圈；缩圈/终圈按预测半径 + 转向反应时间 + 30px 余量进圈，沿可通行方向绕墙；被弹威胁时用 rollout 圈外时间惩罚挑选既躲弹又靠圈心的动作。关闭大逃杀时与 v56 的计算路径一致。",
 };
 

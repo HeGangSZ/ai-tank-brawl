@@ -245,6 +245,7 @@ fieldset { border: 0; min-width: 0; padding: 0 0 14px; }
 #lineupPool { margin: 12px 0; max-height: 19dvh; overflow: auto; }
 #lineupPool button { width: 100%; background: transparent; border-color: transparent; }
 #lineupPool button:enabled:hover { background: var(--pool-hover); }
+#lineupBox .br-tag { flex: none; font-size: 11px; line-height: 1.4; padding: 1px 5px; border-radius: 5px; background: var(--badge-bg); color: var(--badge-text); font-weight: 600; }
 #lineupApply { width: 100%; min-height: 38px; }
 .history { flex: 1 0 165px; display: flex; flex-direction: column; padding-bottom: 10px; }
 .history .sec-head { min-height: 58px; }

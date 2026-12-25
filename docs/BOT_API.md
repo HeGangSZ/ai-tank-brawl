@@ -20,7 +20,9 @@
 
 > **公平模式（默认关闭）**：观战页在「固定地图」下方开启。公平图用种子生成 16 或 24 段墙，每组墙由同一线段旋转和镜像得到，满足正方形的全部 8 种对称变换（D4）。生成器检查全部 8 个出生点的 28 条连线，确保到每段墙中线的最短距离大于墙半径加 8 px，包含圆头。2–8 车开局均无遮挡，不改变出生分配、朝向和物理规则。保证仅针对开局墙体视线，同线的车辆仍能拦截炮弹。最多尝试 16 组布局，耗尽后使用已校验的对称保底图。复现要同时指定模式和种子，回放始终使用记录中的墙体。
 
-> **大逃杀模式（可选，默认关闭）**：观战页「公平模式」下方的独立开关，或 `POST /api/settings {"battleRoyale":true}`。开启后，**连续 10 秒没有任何击杀**（击杀会重置计时）时，以场地中心 `(450,450)` 为圆心、初始半径 640px 的安全区会花 8 秒线性收缩到半径 180px；收缩期间和收缩完成后，位于安全区外的存活坦克每秒受到 20 点伤害（持续扣血，不来自子弹，也不计入任何人的击杀/命中/伤害）。缩圈一旦开始，本轮即使再发生击杀也会继续收缩到底；安全区不是墙，坦克和子弹都能穿过，只是圈外会掉血。击杀事件里圈杀为 `type:"kill", shooterId:null, bulletId:null, cause:"zone"`，不计入 `roundKills`、连杀或击杀奖励；只剩 1 辆（无论子弹还是圈伤害造成）或全灭仍按原回合结算。关闭时 `rules.zone.enabled=false`，不产生任何圈伤害/事件。
+> **大逃杀模式（可选，观战服务默认开启）**：观战页「公平模式」下方的独立开关（默认开启，可关闭），或 `POST /api/settings {"battleRoyale":false}`。开启后，**连续 10 秒没有任何击杀**（击杀会重置计时）时，以场地中心 `(450,450)` 为圆心、初始半径 640px 的安全区会花 8 秒线性收缩到半径 180px；收缩期间和收缩完成后，位于安全区外的存活坦克每秒受到 10 点伤害；开启时观战页始终显示所有存活坦克的血量条（即使一击必杀也显示）（持续扣血，不来自子弹，也不计入任何人的击杀/命中/伤害）。缩圈一旦开始，本轮即使再发生击杀也会继续收缩到底；安全区不是墙，坦克和子弹都能穿过，只是圈外会掉血。击杀事件里圈杀为 `type:"kill", shooterId:null, bulletId:null, cause:"zone"`，不计入 `roundKills`、连杀或击杀奖励；只剩 1 辆（无论子弹还是圈伤害造成）或全灭仍按原回合结算。关闭时 `rules.zone.enabled=false`，不产生任何圈伤害/事件。
+>
+> **模型标记与阵容限制**：模型可在 `meta.battleRoyale = true` 声明自己已适配大逃杀模式（会读取 `obs.zone` 并做进圈/圈边决策）。观战服务在大逃杀开启时：① 阵容列表只显示这些已适配模型并在模型上标注「大逃杀」；② `POST /api/lineup` 拒绝任何未标记模型；③ `POST /api/settings {"battleRoyale":true}` 在当前阵容含未适配模型时拒绝开启。大逃杀关闭时所有模型都可选。**同一模型可以在阵容中重复出现**（默认四车即两辆 Codex · v41 + 两辆 DeepSeek · v57），引擎按不同实例运行，互不影响。
 
 > **紧凑正方形随机地图（900×900）**：默认每个新回合换一张随机地图——**7~11 个结构**（斜向长条 / L·V 折角 / 之字折线 / Y 三臂 / 丁字 / 十字星）随机散布，共 **16~34 段胶囊墙**（默认图 seed 0 为 25 段），墙长、粗细、角度、位置、数量都变；**不再要求四重旋转对称**。生成器会拒绝贴边、中央过近、出生位过近、互距不足、深 U 口袋、孤立区域与窄支路，并保证宽通道全连通；闸述见 4.1 后的地图约束。观战页勾选「固定地图」则沿用当前地图不再随机；取消勾选后下一回合重新随机。**策略不能写死某一回合的墙位置或规则数值，必须读 `obs.walls` 与 `obs.rules`。**
 
@@ -60,7 +62,7 @@ node server.mjs --match config/my-match.json
 
 | 导出 | 必需 | 说明 |
 | --- | --- | --- |
-| `meta` | 建议 | `{ name, color, author, description }`。`name` 显示在观战页（≤24 字）；`color` 为 `#rrggbb`；没有时回退到文件名/默认配色 |
+| `meta` | 建议 | `{ name, color, author, description, battleRoyale? }`。`name` 显示在观战页（≤24 字）；`color` 为 `#rrggbb`；没有时回退到文件名/默认配色。`battleRoyale: true` 表示已适配可选大逃杀模式（读取 `obs.zone` 决策）；只有带此标记的模型能在观战服务开启大逃杀时被选择 |
 | `init()` | 否 | 进程启动时调用一次，返回你自己的记忆对象（普通对象），之后每帧原样传回 `think`。**跨回合保留**；要按回合重置就监听 `obs.round` 变化 |
 | `think(obs, mem)` | 是 | **每帧同步调用一次**，返回命令对象 `{ throttle, turn, turret, fire }`。必须同步（不能 `async`/返回 Promise），抛错会被宿主记一次错误并按空命令处理 |
 
@@ -159,7 +161,7 @@ node validate.mjs --cmd "python3 bots/example-python.py"
 | 开火冷却 | **0.25 s**（可调 0.15~2 s；所有坦克相同，连续按 `fire` 也不会更快；无弹药限制） |
 | 子弹 | 速度 **850 px/s**（可调 120~900），半径 4.5 px，伤害 100（可调 5~400）；默认可反弹 3 次（可调 0~6），总射程 1600 px（可调 200~2400）；撞墙/边界镜面反射并扣 1 次反弹次数，次数用完后再撞墙消失，飞行距离达到射程也消失；**默认伤害 100 = 血量 100，一击必杀** |
 | 回合时长 | 默认 **60 s**（可调 10~300 s，步进 5 s），无加时；自动连开时回合间隔默认 1.5 s（可调 0.5~10 s）；进行中可由观战页「结束本回合」/ `POST /api/control {"action":"end"}` 手动结束；中间不清空累计得分 |
-| **大逃杀模式（可选）** | 默认关闭（`zone.enabled=false`）。开启后连续 **10 s** 无击杀触发，圆心 `(450,450)`，安全区半径 **640 → 180 px**，缩圈 **8 s**，圈外 **20 HP/s**。这些数值是规则常量，不占 11 个滑条参数，本轮结果以 `obs.zone` 为准 |
+| **大逃杀模式（可选）** | 观战服务默认开启（`battleRoyale=true`）；底层 `RULES.zone.enabled` 默认 false、由服务启动/设置显式传入 true，直接调用 `makeRules()` 的库/评测默认关闭。开启后连续 **10 s** 无击杀触发，圆心 `(450,450)`，安全区半径 **640 → 180 px**，缩圈 **8 s**，圈外 **10 HP/s**；开启时强制显示血条。数值是规则常量，不占 11 个滑条参数，本轮结果以 `obs.zone` 为准 |
 | 出生点 | 8 个固定位置（四角 `(130,130),(770,130),(770,770),(130,770)` + 四边中点）。按人数规划并每回合随机洗牌：2 人随机对角；3 人随机三角；4 人四角全用；5 人四角+随机 1 个边中点；6 人四角+随机一对**相对**边中点；7 人四角+随机 3 个边中点；8 人全部 8 个位置。地图生成保证所有出生位对坦克连通 |
 | 人数 | 2 ~ 8 个策略，自由混战（各自为战，没有队友） |
 | 击杀/受伤 | 子弹只伤害发射者以外的存活坦克；阵亡后本回合不再行动/开火 |
@@ -244,7 +246,7 @@ node validate.mjs --cmd "python3 bots/example-python.py"
   tank:   { radius: 16, maxHp: 100, speed: 200, reverseFactor: 0.65, turnSpeed: 3.3, turretSpeed: 4.4, fireCooldown: 0.25 },
   bullet: { speed: 850, radius: 4.5, damage: 100, bounces: 3, range: 1600 },
   round:  { timeLimit: 60, intermission: 1.5 },
-  zone:   { enabled: false, initialRadius: 640, finalRadius: 180, triggerAfter: 10, shrinkTime: 8, damagePerSecond: 20 },
+  zone:   { enabled: true, initialRadius: 640, finalRadius: 180, triggerAfter: 10, shrinkTime: 8, damagePerSecond: 10 },
   score:  { hit: 10, kill: 50, survive: 100 } }
 ```
 
@@ -434,7 +436,7 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | **结束本回合** | 对局进行中可点：立即结算本回合（`reason: "manual"`）；只剩 1 辆存活直接获胜，多人存活时按存活者本回合击杀数唯一最高判胜（并列/全灭平局） |
 | **自动连开** | **默认打开**：回合结束 → 默认 1.5 秒倒计时 → 自动开下一回合；空闲/等待时打开会立即开局；关闭后当前回合打完就停在“等待开始” |
 | **公平模式** | 开启后每回合随机生成对称且开局全员互见的地图。锁定后可输入 1–8 位十六进制地图号，点「应用」换图 |
-| **大逃杀模式** | 默认关闭；开启后连续 10 秒无击杀触发安全区从中心收缩，圈外持续掉血。对局中切换从下一回合生效，空闲时立即生效；不回写旧回放 |
+| **大逃杀模式** | 观战服务默认开启；开启后连续 10 秒无击杀触发安全区从中心收缩，圈外每秒 10 HP 并始终显示血量。只显示/允许已适配模型（模型带「大逃杀」标记）；可重复选择同一模型。对局中切换从下一回合生效，空闲时立即生效；不回写旧回放 |
 | **固定地图** | 勾选后每回合沿用当前地图（初始为默认图 #000000；随机回合中勾选则锁住当前随机图）；取消勾选后下一回合重新随机 |
 | **坦克参数（默认折叠）** | 11 个滑条 + 数字输入：移动速度、车体转向、炮塔转速、开火间隔、子弹速度、子弹伤害、坦克血量、反弹次数、子弹射程、回合时限、连开间隔；改动下一回合生效，带“待生效”标记 |
 | **恢复默认** | 全部参数恢复默认值（默认伤害 100 = 血量 100 一击必杀；反弹 3 次、射程 1600、回合时限 60 秒；无加时） |
@@ -455,8 +457,8 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 | `GET /api/state` | 最新状态 JSON（结构见下） |
 | `GET /api/history?limit=N` | 最近 N 条历史回合列表：`matchId,file,round,startedAt,roundTime,reason,winnerName,players[],replayable,wallCount`（旧回合 `replayable:false`） |
 | `GET /api/history/round?matchId=&file=` | 取该回合完整记录（含 `replay.frames` 20Hz 逐帧快照；无回放数据时仅返回结果/事件） |
-| `GET /api/lineup` | 列出可选出战模型（现役 + 历史版本，含 name/color/author/description/group/module）、当前已选阵容与数量上下限（2~8） |
-| `POST /api/lineup` | `{"modules":["bots/versions/codex-v34.mjs", ...]}` 切换阵容：校验 2~8 个唯一合法模块，启动新策略进程/引擎，关闭旧对局并回到待开始（自动连开/规则/固定地图/公平模式保留）；返回 `{ok,state}` 或错误 |
+| `GET /api/lineup` | 列出可选出战模型（现役 + 历史版本，含 name/color/author/description/group/module/battleRoyale）、当前已选阵容、数量上下限（2~8）与 `battleRoyale` 状态。大逃杀开启时 `available` 只返回 `battleRoyale:true` 的已适配模型；关闭时返回全部并带标记 |
+| `POST /api/lineup` | `{"modules":["bots/versions/codex-v41.mjs", ...]}` 切换阵容：校验 2~8 个合法模块（**允许重复**），大逃杀开启时拒绝未标记 `battleRoyale:true` 的模型；启动新策略进程/引擎，关闭旧对局并回到待开始（自动连开/规则/固定地图/公平模式保留）；返回 `{ok,state}` 或错误 |
 | `GET /api/stream` | SSE 实时流，每个模拟帧一条 `data: <JSON>\n\n`。每个连接的首帧是完整状态（同 `/api/state`）；后续帧只含动态字段，`settings / bots / walls / arena / rules / timeLimit / timeoutMs / roundLimit` 仅在变化时随帧重发。请求带 `Accept-Encoding: gzip` 时响应为逐帧 flush 的 `Content-Encoding: gzip` 流（浏览器 EventSource 自动协商并解压）。接入第三方客户端时请把后续帧合并到最后一份完整状态上，或直接轮询 `/api/state` |
 | `GET /api/health` | 健康检查：`{ok,tick,round,phase,auto,fixedMap,fairMap,battleRoyale,mapSeed,rules,zone,bots[]}` |
 | `POST /api/control` | `{ "action": "start" }`：手动开始下一回合（`finished` 时清零重新开始；`playing`/`intermission`/`paused` 中返回 `started:false`）；`{ "action": "end" }`：手动结束当前回合（仅 `playing` 有效，返回 `ended`）。另支持 `pause` 和 `resume`，见下文 |
@@ -474,7 +476,7 @@ node simulate.mjs --match config/my-match.json --json        # 机器可读结�
 - `mapSeed` 仅在固定地图开启时可传，取整数 0–4294967295，例如 42 对应页面的 #00002A。固定时切换模式保留编号。服务将公平开关与锁定的公平种子原子写入 `data/fair-map.json`（可用 `TANK_MAP_SETTINGS` 指定路径），普通模式的固定状态仍只在进程内保留。
 - `settings.fairMap` 和 `settings.fixedSeed` 表示下一局设置（未固定时为 null 的是 fixedSeed）。`current.fairMap`、状态快照和健康检查顶层的 `fairMap` 表示当前地图。原有 `mapSeed` 始终表示当前地图号。
 - `auto`：自动连开开关（布尔）；`fixedMap`：固定地图开关（布尔）。
-- `battleRoyale`：大逃杀模式开关（布尔）；待开始时立即生效，其他阶段从下一回合开始生效；默认 false，服务重启后回到关闭。`resetRules` 不会关闭它，需显式传 `battleRoyale:false`。
+- `battleRoyale`：大逃杀模式开关（布尔）；待开始时立即生效，其他阶段从下一回合开始生效；观战服务默认 true，服务重启后回到开启；`resetRules` 不会关闭它，需显式传 `battleRoyale:false`。若当前阵容含未适配模型，把 false 切成 true 会返回 400，需先切换到全部带 `battleRoyale:true` 标记的模型。
 - `rules`：任意可调参数键 → 数字（键见 4.1 表，未知键返回 400）；越界值由宿主裁剪并按步进取整；**下一回合生效**。
 - `resetRules: true`：全部参数恢复默认（与 `rules` 同时给时以 `resetRules` 为准）。
 - 返回 `{ ok: true, settings: {auto,fixedMap,fairMap,fixedSeed,battleRoyale,mapSeed,pendingRules}, current: {phase,round,fairMap,mapSeed,rules,battleRoyale} }`；参数或方法错误返回 400/405，保存失败返回 500。

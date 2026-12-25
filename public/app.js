@@ -485,6 +485,7 @@ const lineupNote = document.getElementById("lineupNote");
 let lineup = null;
 let draft = [];
 let applying = false;
+let lineupReloading = false;
 
 function sameModules(a, b) {
   return a.length === b.length && a.every((bot, i) => bot.module === b[i].module);
@@ -501,18 +502,20 @@ function renderLineup() {
   lineupNote.textContent = !valid ? (draft.length < min ? "至少选择 2 辆坦克" : "请移除候选列表外的模型")
     : changed ? "应用后结束当前对局，战绩清零" : "";
   lineupChosen.innerHTML = draft.map((bot, i) => {
-    const source = available.find((a) => a.module === bot.module)?.group || "自定义";
+    const info = available.find((a) => a.module === bot.module);
+    const source = info?.group || "自定义";
     return `<button type="button" data-remove="${i}" title="${esc(bot.module || bot.name)}" aria-label="移除 ${esc(bot.name)}（${source}）">
-      <i style="--c:${esc(bot.color)}"></i><span>${esc(bot.name)}<small>${source}</small></span>×</button>`;
+      <i style="--c:${esc(bot.color)}"></i><span>${esc(bot.name)}<small>${source}${info?.battleRoyale ? " · 大逃杀" : ""}</small></span>×</button>`;
   }).join("");
   const query = lineupSearch.value.trim().toLowerCase();
   lineupPool.innerHTML = available.map((bot, i) => {
-    const { name, color, author, description, module, group } = bot;
+    const { name, color, author, description, module, group, battleRoyale } = bot;
     if (![name, author, description, module, group].some((s) => s.toLowerCase().includes(query))) return "";
-    const chosen = draft.some((b) => b.module === module);
-    return `<button type="button" data-add="${i}" aria-label="${chosen ? "已选" : "添加"} ${esc(name)}（${esc(group)}）" title="${esc([module, author, description].join(" · "))}"
-      ${chosen || draft.length >= max ? "disabled" : ""}>
-      <i style="--c:${esc(color)}"></i><span>${esc(name)}</span><small>${group}</small>${chosen ? "已选" : "＋"}</button>`;
+    const count = draft.filter((b) => b.module === module).length;
+    const full = draft.length >= max;
+    return `<button type="button" data-add="${i}" aria-label="${count ? "再添加一辆" : "添加"} ${esc(name)}（${esc(group)}）" title="${esc([module, author, description].join(" · "))}"
+      ${full ? "disabled" : ""}>
+      <i style="--c:${esc(color)}"></i><span>${esc(name)}</span>${battleRoyale ? '<b class="br-tag">大逃杀</b>' : ''}<small>${group}${count ? " · 已选" + count : ""}</small>${full ? "" : "＋"}</button>`;
   }).join("") || '<div class="hint">没有匹配的模型</div>';
 }
 
@@ -806,6 +809,10 @@ function ingest(s) {
   for (const id of flightPaths.keys()) if (!bulletVis.has(id)) flightPaths.delete(id);
   if (s.phase === "playing" && prev && prev.phase !== "playing") lastRoundEnd = null;
   if (s.phase === "playing") lastMatchEnd = null;
+  if (lineup && !replayMode && s.settings && lineup.battleRoyale !== !!s.settings.battleRoyale && !lineupReloading) {
+    lineupReloading = true;
+    loadLineup().finally(() => { lineupReloading = false; });
+  }
 
   if (events.some((e) => e.type === "roundEnd")) scheduleHistoryRefresh();
   renderHeader(prev);

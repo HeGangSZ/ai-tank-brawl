@@ -704,6 +704,7 @@ test("本回合击杀实时累计、阵亡者不参与判胜、下一回合清�
 
 test("可选大逃杀模式默认关闭，开启后规则、快照和观测都有安全区", () => {
   assert.equal(RULES.zone.enabled, false);
+  assert.equal(RULES.zone.damagePerSecond, 10);
   assert.ok(Object.isFrozen(RULES.zone));
   const off = makeRules();
   assert.equal(off.zone.enabled, false);

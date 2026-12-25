@@ -57,12 +57,17 @@ test("控制面板忽略普通 tick，响应暂停、地图、待生效和已生
 test("一击必杀规则隐藏血条，伤害低于满血时才显示", () => {
   const tank = { maxHp: 100 };
   const rules = (damage) => ({ bullet: { damage } });
+  const zoneRules = (enabled, damage = 100) => ({ bullet: { damage }, zone: { enabled } });
   assert.equal(showHealthBar(tank, rules(100)), false);
   assert.equal(showHealthBar(tank, rules(150)), false);
   assert.equal(showHealthBar(tank, rules(50)), true);
   assert.equal(showHealthBar({ maxHp: 400 }, rules(100)), true);
   assert.equal(showHealthBar({ maxHp: 0 }, rules(50)), false);
   assert.equal(showHealthBar(tank, {}), false);
+  assert.equal(showHealthBar(tank, zoneRules(true)), true);
+  assert.equal(showHealthBar(tank, zoneRules(true, 150)), true);
+  assert.equal(showHealthBar({ maxHp: 0 }, zoneRules(true)), false);
+  assert.equal(showHealthBar(tank, zoneRules(false)), false);
 });
 
 test("回放用对局绝对 tick 还原加时，旧记录维持超时平局", () => {

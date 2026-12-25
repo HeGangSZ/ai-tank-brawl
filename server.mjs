@@ -105,7 +105,7 @@ const mapFile = process.env.TANK_MAP_SETTINGS || path.join(ROOT, "data", "fair-m
 const validSeed = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
 let fairMap = false;
 let fixedSeed = null;
-let battleRoyale = false;
+let battleRoyale = true;
 try {
   const saved = JSON.parse(await readFile(mapFile, "utf8"));
   fairMap = saved?.fairMap === true;
@@ -567,7 +567,8 @@ async function listModules() {
 
 async function describeModule(module) {
   const source = await readFile(path.join(ROOT, module), "utf8");
-  const meta = source.match(/export\s+const\s+meta\s*=\s*\{([\s\S]*?)\}/)?.[1] || "";
+  const metaBlock = source.match(/export\s+const\s+meta\s*=\s*\{([\s\S]*?)\}/)?.[1] || "";
+  const meta = metaBlock;
   const fields = {};
   for (const [, key, , value] of meta.matchAll(/\b(name|color|author|description)\s*:\s*(["'])(.*?)\2/g)) {
     fields[key] = value;
@@ -576,15 +577,30 @@ async function describeModule(module) {
     module, name: fields.name || path.basename(module, ".mjs"),
     color: /^#[\da-f]{6}$/i.test(fields.color) ? fields.color : "#64748b",
     author: fields.author || "", description: fields.description || "",
+    battleRoyale: /\bbattleRoyale\s*:\s*true\b/.test(metaBlock),
     group: module.startsWith("bots/versions/") ? "历史版本" : "现役",
   };
 }
 
+async function activeLineupSupportsRoyale() {
+  for (const rt of runtimes) {
+    const mod = moduleName(rt);
+    if (!mod) return false;
+    try {
+      if (!(await describeModule(mod)).battleRoyale) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 async function handleLineup(req, res) {
   if (req.method === "GET") {
-    const available = await Promise.all((await listModules()).map(describeModule));
+    const all = await Promise.all((await listModules()).map(describeModule));
+    const available = battleRoyale ? all.filter((m) => m.battleRoyale) : all;
     const selected = runtimes.map((rt) => ({ module: moduleName(rt), name: rt.name, color: rt.color }));
-    return sendJson(res, 200, { available, selected, min: 2, max: RULES.maxBots });
+    return sendJson(res, 200, { available, selected, min: 2, max: RULES.maxBots, battleRoyale });
   }
   if (req.method !== "POST") return sendJson(res, 405, { error: "只支持 GET / POST" });
   const body = await readJsonBody(req, res);
@@ -593,9 +609,14 @@ async function handleLineup(req, res) {
   if (Object.keys(body).length !== 1 || !Array.isArray(modules) || modules.length < 2 || modules.length > RULES.maxBots) {
     return sendJson(res, 400, { error: "请用 modules 数组选择 2~8 个模型" });
   }
-  if (new Set(modules).size !== modules.length) return sendJson(res, 400, { error: "模型不能重复" });
-  const allowed = new Set(await listModules());
+  const described = await Promise.all((await listModules()).map(describeModule));
+  const allowed = new Set(described.map((m) => m.module));
   if (modules.some((m) => !allowed.has(m))) return sendJson(res, 400, { error: "模型不存在或不在候选列表中" });
+  if (battleRoyale) {
+    const aware = new Set(described.filter((m) => m.battleRoyale).map((m) => m.module));
+    const bad = modules.filter((m) => !aware.has(m));
+    if (bad.length) return sendJson(res, 400, { error: "大逃杀模式只支持已适配模型（meta 中标记 battleRoyale: true）：" + bad.join(", ") });
+  }
   if (switching || shuttingDown) return sendJson(res, 409, { error: "服务正在切换阵容或关闭" });
   if (modules.length === runtimes.length && modules.every((m, i) => m === moduleName(runtimes[i]))) {
     return sendJson(res, 409, { error: "阵容没有变化" });
@@ -706,6 +727,9 @@ async function handleSettings(req, res) {
     return sendJson(res, 400, { error: "battleRoyale 必须是 true/false" });
   }
   const nextBattleRoyale = body.battleRoyale ?? battleRoyale;
+  if (nextBattleRoyale && !battleRoyale && !(await activeLineupSupportsRoyale())) {
+    return sendJson(res, 400, { error: "当前阵容包含未适配大逃杀模式的模型；请先只选择已适配的模型，再开启大逃杀模式" });
+  }
   let nextRules = { ...pendingRules };
   if (body.resetRules === true) nextRules = { ...DEFAULT_TUNING };
   else if (body.resetRules !== undefined && body.resetRules !== false) {

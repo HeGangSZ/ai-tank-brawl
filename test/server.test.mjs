@@ -58,10 +58,24 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   const state = async () => (await send("/api/state",{},"GET")).body;
   const settings = body => send("/api/settings",body);
   assert.equal((await state()).fairMap, false);
-  assert.equal((await state()).settings.battleRoyale, false);
+  assert.equal((await state()).settings.battleRoyale, true);
+  assert.equal((await state()).rules.zone.enabled, true);
+  assert.equal((await state()).zone.enabled, true);
+  assert.equal((await state()).zone.damagePerSecond, 10);
+  const initialLineup = (await send("/api/lineup", {},"GET")).body;
+  assert.equal(initialLineup.battleRoyale, true);
+  assert.equal(initialLineup.available.length, 2);
+  assert.ok(initialLineup.available.every((m) => m.battleRoyale === true));
+  assert.deepEqual(initialLineup.selected.map((b) => b.module), [
+    "bots/versions/codex-v41.mjs", "bots/versions/codex-v41.mjs",
+    "bots/versions/deepseek-v57.mjs", "bots/versions/deepseek-v57.mjs",
+  ]);
+  assert.equal((await settings({battleRoyale:1})).status, 400);
+  const royaleOff = (await settings({battleRoyale:false})).body;
+  assert.equal(royaleOff.settings.battleRoyale, false);
+  assert.equal(royaleOff.current.battleRoyale, false);
   assert.equal((await state()).rules.zone.enabled, false);
   assert.equal((await state()).zone.enabled, false);
-  assert.equal((await settings({battleRoyale:1})).status, 400);
   const royalePreview = (await settings({battleRoyale:true})).body;
   assert.equal(royalePreview.settings.battleRoyale, true);
   assert.equal(royalePreview.current.battleRoyale, true);
@@ -189,16 +203,39 @@ test("HTTP 设置原子性、固定地图、SSE、并发评测锁与异常释放
   const initial = await lineup();
   assert.deepEqual([initial.min, initial.max], [2, 8]);
   assert.equal(initial.selected.length, 4);
-  assert.ok(initial.selected.some((b) => b.module === "bots/versions/codex-v39.mjs"));
-  assert.ok(initial.selected.some((b) => b.module === "bots/versions/deepseek-codex-v1.mjs"));
+  assert.deepEqual(initial.selected.map((b) => b.module), [
+    "bots/versions/codex-v41.mjs", "bots/versions/codex-v41.mjs",
+    "bots/versions/deepseek-v57.mjs", "bots/versions/deepseek-v57.mjs",
+  ]);
   const pool = initial.available.map((b) => b.module);
   assert.ok(initial.available.filter((b) => b.group === "历史版本").length >= 42);
   assert.ok(initial.available.find((b) => b.module === spec.module && b.author && b.description));
+  assert.equal(initial.battleRoyale, false);
+  assert.equal(initial.available.find((b) => b.module === "bots/versions/codex-v41.mjs").battleRoyale, true);
+  assert.equal(initial.available.find((b) => b.module === "bots/versions/deepseek-v57.mjs").battleRoyale, true);
+  assert.equal(initial.available.find((b) => b.module === "bots/versions/codex-v39.mjs").battleRoyale, false);
   assert.ok(!pool.includes("bots/_template.mjs"));
-  for (const modules of [[pool[0]], pool.slice(0, 9), [pool[0], pool[0]],
+  for (const modules of [[pool[0]], pool.slice(0, 9),
     ...["bots/../server.mjs", "bots/lib/kit.mjs", "bots/_template.mjs", "bots/missing.mjs", null].map((m) => [m, pool[0]])]) {
     assert.equal((await send("/api/lineup", { modules })).status, 400);
   }
+  // 大逃杀关闭时可以选未适配模型；重复模型允许（默认4辆也可同模型）。
+  const unaware = await send("/api/lineup", { modules: ["bots/versions/codex-v39.mjs", "bots/versions/codex-v39.mjs"] });
+  assert.equal(unaware.status, 200);
+  assert.equal((await settings({ battleRoyale: true })).status, 400);
+  assert.equal((await state()).settings.battleRoyale, false);
+  // 大逃杀开启时只允许标记 battleRoyale:true 的模型，且阵容列表只返回它们。
+  const aware = await send("/api/lineup", { modules: [
+    "bots/versions/codex-v41.mjs", "bots/versions/codex-v41.mjs",
+    "bots/versions/deepseek-v57.mjs", "bots/versions/deepseek-v57.mjs",
+  ] });
+  assert.equal(aware.status, 200);
+  assert.equal((await settings({ battleRoyale: true })).status, 200);
+  const lineupOn = await lineup();
+  assert.equal(lineupOn.battleRoyale, true);
+  assert.ok(lineupOn.available.length > 0 && lineupOn.available.every((b) => b.battleRoyale === true));
+  assert.equal((await send("/api/lineup", { modules: ["bots/versions/codex-v39.mjs", "bots/versions/codex-v39.mjs"] })).status, 400);
+  await settings({ battleRoyale: false });
   await settings({ auto:true });
   const modules = pool.slice(0, 8);
   const results = await Promise.all([modules, pool.slice(0, 2)].map((list) => send("/api/lineup", { modules:list })));

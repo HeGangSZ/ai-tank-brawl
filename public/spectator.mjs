@@ -56,7 +56,10 @@ export function sameControls(prev, next) {
 export function showHealthBar(tank, rules) {
   const damage = Number(rules?.bullet?.damage);
   const maxHp = Number(tank?.maxHp);
-  return Number.isFinite(damage) && damage > 0 && Number.isFinite(maxHp) && damage < maxHp;
+  if (!Number.isFinite(maxHp) || maxHp <= 0) return false;
+  // 大逃杀模式有圈外持续伤害，即使默认一击必杀也显示血量。
+  if (rules?.zone?.enabled === true) return true;
+  return Number.isFinite(damage) && damage > 0 && damage < maxHp;
 }
 
 // Only recorded overtime counts. Old replays have no start tick or duration.
